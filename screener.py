@@ -332,6 +332,14 @@ def _exclude_target(tickers: list[str], target: str, include_target: bool) -> li
     return [ticker for ticker in values if ticker != normalized_target]
 
 
+def _is_thin_fallback_text(raw_text: str, target: str, benchmarks: list[str]) -> bool:
+    values = normalize_ticker_list(str(raw_text or ""))
+    if not values:
+        return False
+    fallback_values = set(dedupe_preserve_order([target, *benchmarks]))
+    return len(values) <= len(fallback_values) and set(values).issubset(fallback_values)
+
+
 def validate_bucket_uniqueness(bucket_universe: dict) -> list[str]:
     """
     Detect suspicious duplication across peer bucket ticker lists.
@@ -506,9 +514,9 @@ def build_suggested_comparison_tickers(
     Build suggested comparison tickers for the selected target ticker.
     """
     config = SUGGESTED_TICKERS_CONFIG
-    peer_map = peer_map or SCREENER_PEER_MAP
-    theme_groups = theme_groups or SCREENER_THEME_GROUPS
-    saved_watchlists = saved_watchlists or SCREENER_WATCHLISTS
+    peer_map = SCREENER_PEER_MAP if peer_map is None else peer_map
+    theme_groups = SCREENER_THEME_GROUPS if theme_groups is None else theme_groups
+    saved_watchlists = SCREENER_WATCHLISTS if saved_watchlists is None else saved_watchlists
     bucket_universe = build_distinct_bucket_universe(
         target_ticker=target_ticker,
         peer_map=peer_map,
@@ -609,6 +617,8 @@ def sync_suggested_tickers_to_ui(
     sidebar_text = _tickers_to_text(sidebar_tickers)
     screener_text = _tickers_to_text(screener_tickers)
     preserve_edits = bool(config.get("preserve_user_edits", True))
+    previous_sidebar_text = str(st.session_state.get("suggested_sidebar_tickers_text") or "")
+    previous_screener_text = str(st.session_state.get("suggested_screener_tickers_text") or "")
 
     st.session_state["suggested_comparison_tickers"] = suggested_tickers
     st.session_state["suggested_comparison_universe"] = {
@@ -625,8 +635,28 @@ def sync_suggested_tickers_to_ui(
     st.session_state["suggested_sidebar_tickers_text"] = sidebar_text
     st.session_state["suggested_screener_tickers_text"] = screener_text
 
-    should_write_sidebar = overwrite_existing or not preserve_edits or not st.session_state.get("sidebar_peer_override_text")
-    should_write_screener = overwrite_existing or not preserve_edits or not st.session_state.get("screener_edit_comparison_tickers")
+    target = normalize_ticker(str(suggested.get("target") or ""))
+    current_sidebar_text = str(st.session_state.get("sidebar_peer_override_text") or "")
+    current_screener_text = str(st.session_state.get("screener_edit_comparison_tickers") or "")
+    sidebar_was_suggestion = normalize_ticker_list(current_sidebar_text) == normalize_ticker_list(previous_sidebar_text)
+    screener_was_suggestion = normalize_ticker_list(current_screener_text) == normalize_ticker_list(previous_screener_text)
+    sidebar_was_thin_fallback = _is_thin_fallback_text(current_sidebar_text, target, list(benchmarks)) and len(sidebar_tickers) > len(normalize_ticker_list(current_sidebar_text))
+    screener_was_thin_fallback = _is_thin_fallback_text(current_screener_text, target, list(benchmarks)) and len(screener_tickers) > len(normalize_ticker_list(current_screener_text))
+
+    should_write_sidebar = (
+        overwrite_existing
+        or not preserve_edits
+        or not current_sidebar_text
+        or sidebar_was_suggestion
+        or sidebar_was_thin_fallback
+    )
+    should_write_screener = (
+        overwrite_existing
+        or not preserve_edits
+        or not current_screener_text
+        or screener_was_suggestion
+        or screener_was_thin_fallback
+    )
     if sync_sidebar and should_write_sidebar:
         st.session_state["sidebar_peer_override_text"] = sidebar_text
         st.session_state["screener_peer_override_text"] = sidebar_text

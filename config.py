@@ -667,6 +667,7 @@ SCREENER_WATCHLISTS = {
     "Mega Cap Tech": ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL"],
     "AI Semis": ["NVDA", "AMD", "AVGO", "MRVL", "MU", "ARM", "TSM", "ASML"],
     "Bitcoin Miners": ["HUT", "MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
+    "Drones / Defense Tech": ["ONDS", "RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "JOBY", "ACHR", "EH", "ITA", "XAR"],
     "Cybersecurity": ["CRWD", "PANW", "ZS", "S", "FTNT", "OKTA"],
     "Software Growth": ["DDOG", "SNOW", "NET", "MDB", "PLTR", "HUBS"],
     "Crypto Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
@@ -680,6 +681,7 @@ SCREENER_THEME_GROUPS = {
     "Bitcoin Miners": ["HUT", "MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
     "Crypto Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
     "Bitcoin Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
+    "Drones / Defense Tech": ["ONDS", "RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "JOBY", "ACHR", "EH", "ITA", "XAR"],
     "Ad Tech": ["APP", "TTD", "MGNI", "PUBM", "IAS"],
     "Capital Markets": ["MS", "GS", "SCHW", "HOOD", "IBKR", "CME", "NDAQ", "ICE", "CBOE"],
 }
@@ -705,6 +707,19 @@ SCREENER_PEER_OVERRIDE_CONFIG = {
 }
 
 SCREENER_PEER_MAP = {
+    "ONDS": {
+        "theme": "Drones / Defense Tech",
+        "direct_peers": ["RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN"],
+        "sector_peers": [],
+        "industry_peers": ["RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "TXT"],
+        "theme_peers": ["RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "JOBY", "ACHR", "EH", "TXT", "BA", "LMT", "RTX", "ITA", "XAR"],
+        "sector_proxy": "ITA",
+        "industry_proxy": "XAR",
+        "benchmark": "QQQ",
+        "market_benchmark": "SPY",
+        "theme_proxy": "ITA",
+        "sector_warning": "Sector classification may be too broad for small-cap drone and defense-tech stocks.",
+    },
     "HUT": {
         "theme": "Bitcoin Miners",
         "direct_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],

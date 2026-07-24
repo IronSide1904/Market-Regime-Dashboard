@@ -117,6 +117,41 @@ class SuggestedTickersTests(unittest.TestCase):
         self.assertIn("Theme Peer", universe["buckets"]["COIN"])
         self.assertIn("Benchmark", universe["buckets"]["QQQ"])
 
+    def test_onds_suggestions_are_populated_with_drone_theme(self):
+        suggested = build_suggested_comparison_tickers("ONDS")
+
+        self.assertEqual(suggested["source"], "manual_peer_map")
+        self.assertEqual(suggested["theme"], "Drones / Defense Tech")
+        self.assertIn("RCAT", suggested["buckets"]["Direct Peers"]["tickers"])
+        self.assertIn("AVAV", suggested["buckets"]["Industry Peers"]["tickers"])
+        self.assertIn("JOBY", suggested["buckets"]["Theme Peers"]["tickers"])
+        self.assertIn("ITA", suggested["buckets"]["Theme Peers"]["tickers"])
+        self.assertEqual(suggested["buckets"]["Sector Peers"]["tickers"], [])
+        self.assertIn("Sector classification", suggested["buckets"]["Sector Peers"]["warning"])
+        self.assertIn("QQQ", suggested["suggested_tickers"])
+        self.assertIn("SPY", suggested["suggested_tickers"])
+        self.assertGreater(len(suggested["suggested_tickers"]), 3)
+
+    def test_sync_replaces_thin_fallback_when_better_suggestions_exist(self):
+        st.session_state["screener_edit_comparison_tickers"] = "ONDS, QQQ, SPY"
+        st.session_state["sidebar_peer_override_text"] = "ONDS"
+        previous = build_suggested_comparison_tickers(
+            "ONDS",
+            peer_map={},
+            theme_groups={},
+            saved_watchlists={},
+        )
+        sync_suggested_tickers_to_ui(previous, overwrite_existing=True)
+        st.session_state["screener_edit_comparison_tickers"] = "ONDS, QQQ, SPY"
+        st.session_state["sidebar_peer_override_text"] = "ONDS"
+
+        suggested = build_suggested_comparison_tickers("ONDS")
+        sync_suggested_tickers_to_ui(suggested, overwrite_existing=False)
+
+        self.assertIn("RCAT", st.session_state["screener_edit_comparison_tickers"])
+        self.assertIn("AVAV", st.session_state["screener_edit_comparison_tickers"])
+        self.assertIn("RCAT", st.session_state["sidebar_peer_override_text"])
+
     def test_sync_preserves_existing_user_edits_without_overwrite(self):
         suggested = build_suggested_comparison_tickers("AMD")
         st.session_state["sidebar_peer_override_text"] = "CUSTOM1, CUSTOM2"
