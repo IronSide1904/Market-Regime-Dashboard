@@ -20,6 +20,7 @@ from config import (
     SCREENER_THEME_GROUPS,
     SCREENER_WATCHLISTS,
     SECTOR_ETF_MAP,
+    SUGGESTED_TICKERS_CONFIG,
 )
 from data import normalize_ticker
 from finviz_fetcher import configured_finviz_columns, fetch_finviz_export, normalize_finviz_dataframe, remove_dead_local_proxy
@@ -233,6 +234,183 @@ def sync_main_ticker_to_screener_target(selected_ticker: str) -> None:
     st.session_state["screener_target_ticker"] = ticker
     if not st.session_state.get("screener_target_source") or (previous and previous != ticker):
         st.session_state["screener_target_source"] = "Main dashboard search"
+
+
+def build_suggested_comparison_tickers(
+    target_ticker: str,
+    peer_map: dict | None = None,
+    theme_groups: dict | None = None,
+    metadata: dict | None = None,
+    saved_watchlists: dict | None = None,
+    include_target: bool = True,
+    include_benchmarks: bool = True,
+    benchmark: str = "QQQ",
+    market_benchmark: str = "SPY",
+) -> dict:
+    """
+    Build suggested comparison tickers for the selected target ticker.
+    """
+    config = SUGGESTED_TICKERS_CONFIG
+    peer_map = peer_map or SCREENER_PEER_MAP
+    theme_groups = theme_groups or SCREENER_THEME_GROUPS
+    saved_watchlists = saved_watchlists or SCREENER_WATCHLISTS
+    metadata = metadata or {}
+    target = normalize_ticker(target_ticker)
+    benchmark = normalize_ticker(benchmark or config.get("default_benchmark", "QQQ"))
+    market_benchmark = normalize_ticker(market_benchmark or config.get("default_market_benchmark", "SPY"))
+    warnings: list[str] = []
+
+    mapped = peer_map.get(target, {}) if isinstance(peer_map, dict) else {}
+    peer_tickers: list[str] = []
+    theme = ""
+    source = "fallback"
+    if isinstance(mapped, dict):
+        peer_tickers = normalize_ticker_list(mapped.get("direct_peers", []))
+        theme = str(mapped.get("theme") or "")
+        benchmark = normalize_ticker(str(mapped.get("benchmark") or benchmark))
+        market_benchmark = normalize_ticker(str(mapped.get("market_benchmark") or market_benchmark))
+    elif isinstance(mapped, (list, tuple, set)):
+        peer_tickers = normalize_ticker_list(list(mapped))
+
+    if peer_tickers:
+        source = "manual_peer_map"
+
+    if not theme:
+        theme = detect_theme_for_ticker(
+            target,
+            theme_groups=theme_groups,
+            peer_map=peer_map,
+            metadata=metadata,
+        )
+    theme_tickers = normalize_ticker_list(theme_groups.get(theme, [])) if theme else []
+    if theme_tickers and source == "fallback":
+        source = "theme_group_membership"
+
+    sector = str(metadata.get("sector") or metadata.get("Sector") or "")
+    industry = str(metadata.get("industry") or metadata.get("Industry") or "")
+    sector_tickers = normalize_ticker_list([SECTOR_ETF_MAP.get(sector, "")]) if sector else []
+    industry_tickers: list[str] = []
+    if sector_tickers and source == "fallback":
+        source = "sector_metadata"
+
+    watchlist_tickers: list[str] = []
+    for watchlist_name, watchlist in (saved_watchlists or {}).items():
+        clean_watchlist = normalize_ticker_list(watchlist)
+        if target and target in clean_watchlist:
+            watchlist_tickers.extend(clean_watchlist)
+            if source == "fallback":
+                source = f"saved_watchlist:{watchlist_name}"
+
+    benchmarks = normalize_ticker_list([benchmark, market_benchmark]) if include_benchmarks else []
+    if not any([peer_tickers, theme_tickers, sector_tickers, industry_tickers, watchlist_tickers]):
+        warnings.append(f"No mapped peers found for {target}; using benchmark fallback.")
+        benchmarks = normalize_ticker_list([benchmark or "QQQ", market_benchmark or "SPY"])
+
+    suggested = normalize_ticker_list(
+        [
+            *([target] if include_target and target else []),
+            *peer_tickers,
+            *sector_tickers,
+            *industry_tickers,
+            *theme_tickers,
+            *watchlist_tickers,
+            *benchmarks,
+        ]
+    )
+    max_tickers = int(config.get("max_suggested_tickers", 50))
+    return {
+        "target": target,
+        "suggested_tickers": suggested[:max_tickers],
+        "peer_tickers": peer_tickers[:max_tickers],
+        "theme_tickers": theme_tickers[:max_tickers],
+        "sector_tickers": sector_tickers[:max_tickers],
+        "industry_tickers": industry_tickers[:max_tickers],
+        "benchmarks": benchmarks,
+        "source": source,
+        "theme": theme,
+        "sector": sector,
+        "industry": industry,
+        "warnings": warnings,
+    }
+
+
+def sync_suggested_tickers_to_ui(
+    suggested: dict,
+    overwrite_existing: bool = False,
+) -> None:
+    """
+    Sync suggested tickers into sidebar and Screener editable fields.
+    """
+    if not isinstance(suggested, dict):
+        return
+    config = SUGGESTED_TICKERS_CONFIG
+    if not config.get("enabled", True):
+        return
+
+    suggested_tickers = normalize_ticker_list(suggested.get("suggested_tickers", []))
+    benchmarks = set(normalize_ticker_list(suggested.get("benchmarks", [])))
+    sidebar_tickers = [
+        ticker
+        for ticker in suggested_tickers
+        if config.get("include_benchmarks_in_sidebar", False) or ticker not in benchmarks
+    ]
+    screener_tickers = (
+        suggested_tickers
+        if config.get("include_benchmarks_in_screener", True)
+        else [ticker for ticker in suggested_tickers if ticker not in benchmarks]
+    )
+    sidebar_text = _tickers_to_text(sidebar_tickers)
+    screener_text = _tickers_to_text(screener_tickers)
+    preserve_edits = bool(config.get("preserve_user_edits", True))
+
+    st.session_state["suggested_comparison_tickers"] = suggested_tickers
+    st.session_state["suggested_sidebar_tickers"] = sidebar_tickers
+    st.session_state["suggested_screener_tickers"] = screener_tickers
+    st.session_state["suggested_tickers_source"] = str(suggested.get("source") or "fallback")
+    st.session_state["suggested_tickers_theme"] = str(suggested.get("theme") or "")
+    st.session_state["suggested_sidebar_tickers_text"] = sidebar_text
+    st.session_state["suggested_screener_tickers_text"] = screener_text
+
+    should_write_sidebar = overwrite_existing or not preserve_edits or not st.session_state.get("sidebar_peer_override_text")
+    should_write_screener = overwrite_existing or not preserve_edits or not st.session_state.get("screener_edit_comparison_tickers")
+    if should_write_sidebar:
+        st.session_state["sidebar_peer_override_text"] = sidebar_text
+        st.session_state["screener_peer_override_text"] = sidebar_text
+        st.session_state["user_edited_peer_override"] = False
+    if should_write_screener:
+        st.session_state["screener_edit_comparison_tickers"] = screener_text
+        st.session_state["user_edited_screener_tickers"] = False
+
+
+def ensure_suggested_tickers_for_selected_ticker(
+    selected_ticker: str,
+    metadata: dict | None = None,
+    overwrite_existing: bool | None = None,
+) -> dict:
+    """
+    Build and sync suggestions when the selected ticker changes.
+    """
+    target = normalize_ticker(selected_ticker)
+    if not target:
+        return {}
+    config = SUGGESTED_TICKERS_CONFIG
+    suggested = build_suggested_comparison_tickers(
+        target_ticker=target,
+        peer_map=SCREENER_PEER_MAP,
+        theme_groups=SCREENER_THEME_GROUPS,
+        metadata=metadata,
+        saved_watchlists=SCREENER_WATCHLISTS,
+        include_target=bool(config.get("include_target", True)),
+        include_benchmarks=True,
+        benchmark=str(config.get("default_benchmark", SCREENER_CONFIG["default_benchmark"])),
+        market_benchmark=str(config.get("default_market_benchmark", SCREENER_CONFIG["default_market_benchmark"])),
+    )
+    last_ticker = normalize_ticker(str(st.session_state.get("last_suggested_ticker") or ""))
+    auto_fill_enabled = bool(st.session_state.get("suggested_tickers_auto_fill_enabled", config.get("auto_fill_on_ticker_change", True)))
+    should_overwrite = overwrite_existing if overwrite_existing is not None else (auto_fill_enabled and last_ticker != target)
+    sync_suggested_tickers_to_ui(suggested, overwrite_existing=bool(should_overwrite))
+    st.session_state["last_suggested_ticker"] = target
+    return suggested
 
 
 def save_screener_universe_to_session(final_universe: dict) -> None:
@@ -874,12 +1052,20 @@ def _render_screener_controls() -> dict:
     if selected_ticker and not st.session_state.get("screener_target_ticker"):
         st.session_state["screener_target_ticker"] = selected_ticker
         st.session_state["screener_target_source"] = "Main dashboard search"
+    pending_suggestion_target = normalize_ticker(str(st.session_state.pop("pending_screener_suggestion_target", "")))
+    if pending_suggestion_target:
+        st.session_state["screener_target_ticker"] = pending_suggestion_target
     target_default = (
         st.session_state.get("screener_target_ticker")
         or selected_ticker
         or preset.get("target_ticker")
         or "AMD"
     )
+    target_hint = normalize_ticker(str(target_default))
+    ensure_suggested_tickers_for_selected_ticker(target_hint)
+    if st.button("Reset to suggested tickers", key=f"reset_screener_suggestions_{target_hint}"):
+        ensure_suggested_tickers_for_selected_ticker(target_hint, overwrite_existing=True)
+        st.rerun()
     with st.form("screener_controls"):
         st.markdown("**Ticker comparison setup**")
         st.caption(
@@ -963,11 +1149,17 @@ def _render_screener_controls() -> dict:
                 help="Limits how many filtered rows are shown after sorting.",
             )
 
-        comparison_default = ", ".join(preset.get("comparison_tickers", target_universe["tickers"]))
+        if "screener_edit_comparison_tickers" not in st.session_state:
+            preset_tickers = preset.get("comparison_tickers", [])
+            st.session_state["screener_edit_comparison_tickers"] = (
+                _tickers_to_text(preset_tickers)
+                if preset_tickers
+                else st.session_state.get("suggested_screener_tickers_text", _tickers_to_text(target_universe["tickers"]))
+            )
         comparison_tickers_text = st.text_area(
             "Edit comparison tickers",
-            value=comparison_default,
-            help="Used in Ticker Comparison mode. Include or remove peers manually; the 150 ticker safety cap still applies.",
+            key="screener_edit_comparison_tickers",
+            help="Auto-filled from the selected ticker. Edit before running the Screener; the 150 ticker safety cap still applies.",
         )
         manual_tickers = st.text_area(
             "Manual ticker input",
@@ -1006,6 +1198,9 @@ def _render_screener_controls() -> dict:
 
     if target_ticker:
         st.session_state["screener_target_ticker"] = target_ticker
+    if target_ticker and target_ticker != normalize_ticker(str(st.session_state.get("last_suggested_ticker") or "")):
+        st.session_state["pending_screener_suggestion_target"] = target_ticker
+        st.rerun()
     main_ticker = normalize_ticker(str(st.session_state.get("selected_ticker") or ""))
     if target_ticker and main_ticker and target_ticker != main_ticker:
         st.session_state["screener_target_source"] = "Screener manual input"
@@ -1021,6 +1216,10 @@ def _render_screener_controls() -> dict:
         st.session_state["screener_target_source"] = "Main dashboard search"
 
     comparison_tickers = normalize_ticker_list(comparison_tickers_text)
+    st.session_state["user_edited_screener_tickers"] = (
+        comparison_tickers
+        != normalize_ticker_list(st.session_state.get("suggested_screener_tickers_text", ""))
+    )
     buckets = {ticker: list(values) for ticker, values in (target_universe.get("buckets", {}) or {}).items()}
     peer_override_enabled = bool(
         st.session_state.get(
@@ -1927,6 +2126,10 @@ def _bucket_lists_from_universe(final_universe: dict) -> dict[str, list[str]]:
         if ticker and ticker not in grouped[source_key]:
             grouped[source_key].append(ticker)
     return grouped
+
+
+def _tickers_to_text(tickers: list[str]) -> str:
+    return ", ".join(normalize_ticker_list(tickers))
 
 
 def _tab_to_bucket_name(tab_name: str) -> str:

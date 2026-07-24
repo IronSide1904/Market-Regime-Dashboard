@@ -650,6 +650,19 @@ SCREENER_CONFIG = {
     },
 }
 
+SUGGESTED_TICKERS_CONFIG = {
+    "enabled": True,
+    "auto_fill_on_ticker_change": True,
+    "preserve_user_edits": True,
+    "include_target": True,
+    "include_benchmarks_in_screener": True,
+    "include_benchmarks_in_sidebar": False,
+    "default_benchmark": "QQQ",
+    "default_market_benchmark": "SPY",
+    "max_suggested_tickers": 50,
+    "manual_map_priority": True,
+}
+
 SCREENER_WATCHLISTS = {
     "Mega Cap Tech": ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL"],
     "AI Semis": ["NVDA", "AMD", "AVGO", "MRVL", "MU", "ARM", "TSM", "ASML"],
@@ -678,7 +691,7 @@ SCREENER_TARGET_TICKER_CONFIG = {
 
 SCREENER_PEER_OVERRIDE_CONFIG = {
     "enabled": True,
-    "default_enabled": False,
+    "default_enabled": True,
     "default_mode": "append",
     "allowed_modes": ["append", "replace"],
     "default_apply_to": ["Direct Peers", "Sector Peers", "Industry Peers"],

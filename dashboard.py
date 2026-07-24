@@ -25,6 +25,7 @@ from config import (
     RELATIVE_TREND_QUALITY_CONFIG,
     SCREENER_PEER_OVERRIDE_CONFIG,
     SENSITIVITY_LOOKBACKS,
+    SUGGESTED_TICKERS_CONFIG,
     SWING_TIMEFRAMES,
     SWING_TIMEFRAME_TO_VOLATILITY_PRESET,
     TIMEFRAME_PRESETS,
@@ -57,7 +58,9 @@ from regime_persistence import (
 from relative_context import analyze_relative_context
 from relative_trend_quality import calculate_clean_relative_trend_score
 from screener import (
+    ensure_suggested_tickers_for_selected_ticker,
     get_comparison_universe_for_tab,
+    normalize_ticker_list,
     render_screener_context_snapshot,
     render_screener_tab,
     sync_main_ticker_to_screener_target,
@@ -678,6 +681,7 @@ def _render_top_bar() -> tuple[str, st.delta_generator.DeltaGenerator]:
         st.session_state["ticker_search"] = st.session_state["selected_ticker"]
     if "screener_target_ticker" not in st.session_state:
         sync_main_ticker_to_screener_target(str(st.session_state["selected_ticker"]))
+    ensure_suggested_tickers_for_selected_ticker(str(st.session_state["selected_ticker"]))
 
     container = st.container()
     with container:
@@ -694,6 +698,7 @@ def _render_top_bar() -> tuple[str, st.delta_generator.DeltaGenerator]:
             )
             if ticker and ticker != st.session_state.get("selected_ticker"):
                 sync_main_ticker_to_screener_target(ticker)
+                ensure_suggested_tickers_for_selected_ticker(ticker, overwrite_existing=True)
         with col3:
             last_updated_slot = st.empty()
 
@@ -829,7 +834,25 @@ def _render_sidebar(ticker: str) -> tuple[str, str, str, str, str, str, str, str
                 else:
                     st.caption("Enter or choose a peer to activate the override.")
         if SCREENER_PEER_OVERRIDE_CONFIG.get("enabled", True):
-            with st.expander("Screener Peer Universe Override", expanded=False):
+            with st.expander("Suggested Peers / Override", expanded=False):
+                normalized_ticker = normalize_ticker(ticker)
+                auto_fill_enabled = st.checkbox(
+                    "Auto-fill suggested tickers from selected ticker",
+                    value=bool(st.session_state.get(
+                        "suggested_tickers_auto_fill_enabled",
+                        SUGGESTED_TICKERS_CONFIG.get("auto_fill_on_ticker_change", True),
+                    )),
+                    key="suggested_tickers_auto_fill_enabled",
+                    help="When the main ticker changes, refresh the suggested peer/theme/sector list.",
+                )
+                st.caption(
+                    f"Auto-filled from {normalized_ticker}. Source: "
+                    f"{st.session_state.get('suggested_tickers_source', 'fallback')}. "
+                    "Edit this list to override the comparison universe."
+                )
+                if st.button("Reset to suggested tickers", key=f"reset_sidebar_suggestions_{normalized_ticker}"):
+                    ensure_suggested_tickers_for_selected_ticker(normalized_ticker, overwrite_existing=True)
+                    st.rerun()
                 loaded_preset = st.session_state.get("screener_loaded_preset")
                 loaded_preset = loaded_preset if isinstance(loaded_preset, dict) else {}
                 if st.session_state.pop("screener_apply_loaded_preset", False):
@@ -840,11 +863,13 @@ def _render_sidebar(ticker: str) -> tuple[str, str, str, str, str, str, str, str
                         )
                     )
                     loaded_tickers_for_state = loaded_preset.get("peer_override_tickers", [])
-                    st.session_state["screener_peer_override_text"] = (
+                    loaded_override_text = (
                         ", ".join(loaded_tickers_for_state)
                         if isinstance(loaded_tickers_for_state, list)
                         else str(loaded_tickers_for_state or "")
                     )
+                    st.session_state["sidebar_peer_override_text"] = loaded_override_text
+                    st.session_state["screener_peer_override_text"] = loaded_override_text
                     st.session_state["screener_peer_override_mode"] = str(
                         loaded_preset.get(
                             "peer_override_mode",
@@ -876,20 +901,28 @@ def _render_sidebar(ticker: str) -> tuple[str, str, str, str, str, str, str, str
                 if loaded_mode not in allowed_modes:
                     loaded_mode = str(SCREENER_PEER_OVERRIDE_CONFIG.get("default_mode", "append"))
                 st.checkbox(
-                    "Enable peers override",
+                    "Use suggested / override tickers",
                     value=bool(loaded_preset.get("peer_override_enabled", SCREENER_PEER_OVERRIDE_CONFIG.get("default_enabled", False))),
                     key="screener_peer_override_enabled",
                     help="Controls the Screener comparison universe before ranks, medians, bucket tables, and bucket charts are calculated.",
                 )
                 loaded_tickers = loaded_preset.get("peer_override_tickers", [])
                 loaded_text = ", ".join(loaded_tickers) if isinstance(loaded_tickers, list) else str(loaded_tickers or "")
-                st.text_area(
-                    "Override tickers",
-                    value=loaded_text,
-                    key="screener_peer_override_text",
+                if "sidebar_peer_override_text" not in st.session_state:
+                    st.session_state["sidebar_peer_override_text"] = loaded_text or st.session_state.get("suggested_sidebar_tickers_text", "")
+                peer_override_text = st.text_area(
+                    "Suggested / override tickers",
+                    key="sidebar_peer_override_text",
                     placeholder="NVDA, INTC, AVGO, MRVL, MU, ARM",
-                    help="Comma, space, or newline separated. Crypto slash formats are normalized.",
+                    help="Auto-filled from the selected ticker. Edit to override Direct, Sector, and Industry comparison buckets.",
                 )
+                st.session_state["screener_peer_override_text"] = peer_override_text
+                st.session_state["user_edited_peer_override"] = (
+                    normalize_ticker_list(peer_override_text)
+                    != normalize_ticker_list(st.session_state.get("suggested_sidebar_tickers_text", ""))
+                )
+                if auto_fill_enabled:
+                    st.caption("Suggested tickers were auto-filled from peer/theme/sector mapping. Manual edits are preserved until ticker changes or reset.")
                 st.radio(
                     "Override mode",
                     allowed_modes,
