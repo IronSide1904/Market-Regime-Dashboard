@@ -378,6 +378,8 @@ def build_suggested_comparison_tickers(
 def sync_suggested_tickers_to_ui(
     suggested: dict,
     overwrite_existing: bool = False,
+    sync_sidebar: bool = True,
+    sync_screener: bool = True,
 ) -> None:
     """
     Sync suggested tickers into sidebar and Screener editable fields.
@@ -423,11 +425,11 @@ def sync_suggested_tickers_to_ui(
 
     should_write_sidebar = overwrite_existing or not preserve_edits or not st.session_state.get("sidebar_peer_override_text")
     should_write_screener = overwrite_existing or not preserve_edits or not st.session_state.get("screener_edit_comparison_tickers")
-    if should_write_sidebar:
+    if sync_sidebar and should_write_sidebar:
         st.session_state["sidebar_peer_override_text"] = sidebar_text
         st.session_state["screener_peer_override_text"] = sidebar_text
         st.session_state["user_edited_peer_override"] = False
-    if should_write_screener:
+    if sync_screener and should_write_screener:
         st.session_state["screener_edit_comparison_tickers"] = screener_text
         st.session_state["user_edited_screener_tickers"] = False
 
@@ -436,6 +438,8 @@ def ensure_suggested_tickers_for_selected_ticker(
     selected_ticker: str,
     metadata: dict | None = None,
     overwrite_existing: bool | None = None,
+    sync_sidebar: bool = True,
+    sync_screener: bool = True,
 ) -> dict:
     """
     Build and sync suggestions when the selected ticker changes.
@@ -458,7 +462,12 @@ def ensure_suggested_tickers_for_selected_ticker(
     last_ticker = normalize_ticker(str(st.session_state.get("last_suggested_ticker") or ""))
     auto_fill_enabled = bool(st.session_state.get("suggested_tickers_auto_fill_enabled", config.get("auto_fill_on_ticker_change", True)))
     should_overwrite = overwrite_existing if overwrite_existing is not None else (auto_fill_enabled and last_ticker != target)
-    sync_suggested_tickers_to_ui(suggested, overwrite_existing=bool(should_overwrite))
+    sync_suggested_tickers_to_ui(
+        suggested,
+        overwrite_existing=bool(should_overwrite),
+        sync_sidebar=sync_sidebar,
+        sync_screener=sync_screener,
+    )
     st.session_state["last_suggested_ticker"] = target
     return suggested
 
@@ -1165,9 +1174,9 @@ def _render_screener_controls() -> dict:
         or "AMD"
     )
     target_hint = normalize_ticker(str(target_default))
-    ensure_suggested_tickers_for_selected_ticker(target_hint)
+    ensure_suggested_tickers_for_selected_ticker(target_hint, sync_sidebar=False)
     if st.button("Reset to suggested tickers", key=f"reset_screener_suggestions_{target_hint}"):
-        ensure_suggested_tickers_for_selected_ticker(target_hint, overwrite_existing=True)
+        ensure_suggested_tickers_for_selected_ticker(target_hint, overwrite_existing=True, sync_sidebar=False)
         st.rerun()
     with st.form("screener_controls"):
         st.markdown("**Ticker comparison setup**")
