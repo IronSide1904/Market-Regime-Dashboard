@@ -1207,6 +1207,9 @@ def _render_scope_badges(items: list[tuple[str, str]]) -> None:
 
 
 def _render_tab_buttons(labels: list[str]) -> str:
+    pending_dashboard_tab = str(st.session_state.pop("pending_dashboard_tab", "") or "")
+    if pending_dashboard_tab in labels:
+        st.session_state["dashboard_tab_selector"] = pending_dashboard_tab
     if "dashboard_tab_selector" not in st.session_state:
         st.session_state["dashboard_tab_selector"] = labels[0]
     if st.session_state.get("dashboard_tab_selector") == "Relative Context":
