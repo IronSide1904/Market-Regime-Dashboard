@@ -221,6 +221,107 @@ def build_final_comparison_universe(
     }
 
 
+def sync_main_ticker_to_screener_target(selected_ticker: str) -> None:
+    """
+    When the main dashboard ticker changes, update the Screener target ticker.
+    """
+    ticker = normalize_ticker(selected_ticker)
+    if not ticker:
+        return
+    previous = normalize_ticker(str(st.session_state.get("selected_ticker", "")))
+    st.session_state["selected_ticker"] = ticker
+    st.session_state["screener_target_ticker"] = ticker
+    if not st.session_state.get("screener_target_source") or (previous and previous != ticker):
+        st.session_state["screener_target_source"] = "Main dashboard search"
+
+
+def save_screener_universe_to_session(final_universe: dict) -> None:
+    """
+    Save final screener universe and bucket map into st.session_state.
+    """
+    if not isinstance(final_universe, dict):
+        return
+    target = normalize_ticker(str(final_universe.get("target") or ""))
+    buckets = _bucket_lists_from_universe(final_universe)
+    payload = {
+        "target": target,
+        "theme": final_universe.get("theme"),
+        "benchmark": normalize_ticker(str(final_universe.get("benchmark") or SCREENER_CONFIG["default_benchmark"])),
+        "market_benchmark": normalize_ticker(str(final_universe.get("market_benchmark") or SCREENER_CONFIG["default_market_benchmark"])),
+        "buckets": buckets,
+        "tickers": normalize_ticker_list(final_universe.get("tickers", [])),
+        "bucket_metadata": final_universe.get("bucket_metadata", {}),
+        "override_enabled": bool(final_universe.get("override_enabled", False)),
+        "override_tickers": normalize_ticker_list(final_universe.get("override_tickers", [])),
+        "override_mode": final_universe.get("override_mode", ""),
+        "override_apply_to": list(final_universe.get("override_apply_to", [])),
+        "source": "Screener final universe",
+    }
+    st.session_state["screener_final_universe"] = payload
+    st.session_state["screener_bucket_map"] = buckets
+    st.session_state["screener_last_run_ticker"] = target
+
+
+def get_comparison_universe_for_tab(
+    tab_name: str,
+    selected_ticker: str,
+    fallback_builder=None,
+) -> dict:
+    """
+    Return the correct ticker universe for Peers / Sector / Industry / Theme tabs.
+
+    Prefer screener_final_universe if it matches selected_ticker. Otherwise use fallback_builder.
+    """
+    selected = normalize_ticker(selected_ticker)
+    saved = st.session_state.get("screener_final_universe")
+    bucket_name = _tab_to_bucket_name(tab_name)
+    if isinstance(saved, dict) and normalize_ticker(str(saved.get("target") or "")) == selected:
+        buckets = saved.get("buckets", {}) if isinstance(saved.get("buckets"), dict) else {}
+        source_label = (
+            "Screener final universe"
+            if "/" in str(tab_name or "")
+            else f"Screener {bucket_name}"
+        )
+        return {
+            **saved,
+            "available": True,
+            "stale": False,
+            "selected_bucket": bucket_name,
+            "selected_symbols": normalize_ticker_list(buckets.get(bucket_name, [])),
+            "source_label": source_label,
+            "source_by_bucket": {
+                name: f"Screener {name}"
+                for name in ["Direct Peers", "Sector Peers", "Industry Peers", "Theme Peers", "Benchmarks"]
+            },
+        }
+
+    fallback = fallback_builder() if callable(fallback_builder) else {}
+    fallback = fallback if isinstance(fallback, dict) else {}
+    stale = isinstance(saved, dict) and normalize_ticker(str(saved.get("target") or "")) not in {"", selected}
+    fallback.setdefault("available", bool(fallback.get("buckets")))
+    fallback.setdefault("stale", stale)
+    fallback.setdefault("selected_bucket", bucket_name)
+    fallback.setdefault("selected_symbols", normalize_ticker_list((fallback.get("buckets") or {}).get(bucket_name, [])))
+    fallback.setdefault("source_label", "Auto-detected fallback")
+    fallback.setdefault(
+        "stale_message",
+        f"Comparison universe is stale. Run Screener to refresh {selected} comparison buckets." if stale else "",
+    )
+    return fallback
+
+
+def is_screener_universe_stale(selected_ticker: str) -> bool:
+    """
+    Return True if screener_final_universe target does not match selected_ticker.
+    """
+    saved = st.session_state.get("screener_final_universe")
+    if not isinstance(saved, dict):
+        return False
+    saved_target = normalize_ticker(str(saved.get("target") or ""))
+    selected = normalize_ticker(selected_ticker)
+    return bool(saved_target and selected and saved_target != selected)
+
+
 def build_ticker_comparison_universe(
     target_ticker: str,
     peer_map: dict,
@@ -675,6 +776,8 @@ def render_screener_tab() -> None:
         "skipped": skipped,
         "controls": controls,
     }
+    st.session_state["screener_results_df"] = scored
+    st.session_state["screener_last_run_ticker"] = controls.get("target_ticker")
     _render_screener_results(
         scored=scored,
         filtered=filtered,
@@ -767,10 +870,24 @@ def _render_screener_results(
 def _render_screener_controls() -> dict:
     default_mode = str(SCREENER_TARGET_TICKER_CONFIG.get("default_mode", "Ticker Comparison"))
     preset = _load_preset_from_session()
+    selected_ticker = normalize_ticker(str(st.session_state.get("selected_ticker") or ""))
+    if selected_ticker and not st.session_state.get("screener_target_ticker"):
+        st.session_state["screener_target_ticker"] = selected_ticker
+        st.session_state["screener_target_source"] = "Main dashboard search"
+    target_default = (
+        st.session_state.get("screener_target_ticker")
+        or selected_ticker
+        or preset.get("target_ticker")
+        or "AMD"
+    )
     with st.form("screener_controls"):
         st.markdown("**Ticker comparison setup**")
+        st.caption(
+            f"Target ticker: {normalize_ticker(str(target_default)) or 'N/A'} | "
+            f"Source: {st.session_state.get('screener_target_source', 'Main dashboard search')}"
+        )
         target_ticker = normalize_ticker(
-            st.text_input("Target ticker", value=str(preset.get("target_ticker", "AMD")))
+            st.text_input("Target ticker", value=str(target_default))
         )
         mode = st.selectbox(
             "Screener mode",
@@ -887,6 +1004,22 @@ def _render_screener_controls() -> dict:
 
         run = st.form_submit_button("Run Screener", type="primary")
 
+    if target_ticker:
+        st.session_state["screener_target_ticker"] = target_ticker
+    main_ticker = normalize_ticker(str(st.session_state.get("selected_ticker") or ""))
+    if target_ticker and main_ticker and target_ticker != main_ticker:
+        st.session_state["screener_target_source"] = "Screener manual input"
+        st.warning("Screener target differs from main dashboard ticker.")
+        if st.button(f"Open {target_ticker} in Dashboard", key=f"open_screener_target_{target_ticker}"):
+            st.session_state["selected_ticker"] = target_ticker
+            st.session_state["ticker_search"] = target_ticker
+            st.session_state["screener_target_ticker"] = target_ticker
+            st.session_state["screener_target_source"] = "Opened from Screener"
+            st.session_state["dashboard_tab_selector"] = "Overview"
+            st.rerun()
+    elif target_ticker:
+        st.session_state["screener_target_source"] = "Main dashboard search"
+
     comparison_tickers = normalize_ticker_list(comparison_tickers_text)
     buckets = {ticker: list(values) for ticker, values in (target_universe.get("buckets", {}) or {}).items()}
     peer_override_enabled = bool(
@@ -948,6 +1081,15 @@ def _render_screener_controls() -> dict:
         bucket_metadata = {}
     if mode == "Sector / Industry Screener":
         st.caption("Sector / Industry Screener currently uses sector ETFs as a lightweight universe. Stock sector/industry peer expansion can be enhanced with Finviz metadata later.")
+
+    final_universe = {
+        **final_universe,
+        "target": target_ticker,
+        "theme": target_universe.get("theme") or theme,
+        "benchmark": benchmark or str(SCREENER_CONFIG["default_benchmark"]),
+        "market_benchmark": market_benchmark or str(SCREENER_CONFIG["default_market_benchmark"]),
+    }
+    save_screener_universe_to_session(final_universe)
 
     preset_payload = _build_preset_payload(
         mode=mode,
@@ -1757,6 +1899,51 @@ def _bucket_display_name(bucket: str) -> str:
     return bucket
 
 
+def _bucket_lists_from_universe(final_universe: dict) -> dict[str, list[str]]:
+    ticker_buckets = final_universe.get("buckets", {}) if isinstance(final_universe, dict) else {}
+    grouped = {
+        "Target": [],
+        "Direct Peers": [],
+        "Sector Peers": [],
+        "Industry Peers": [],
+        "Theme Peers": [],
+        "Benchmarks": [],
+    }
+    for symbol, labels in (ticker_buckets or {}).items():
+        ticker = normalize_ticker(symbol)
+        if not ticker:
+            continue
+        for label in labels or []:
+            bucket_name = _bucket_display_name(str(label))
+            grouped.setdefault(bucket_name, [])
+            if ticker not in grouped[bucket_name]:
+                grouped[bucket_name].append(ticker)
+    for key, source_key in [
+        ("benchmark", "Benchmarks"),
+        ("market_benchmark", "Benchmarks"),
+        ("target", "Target"),
+    ]:
+        ticker = normalize_ticker(str(final_universe.get(key) or ""))
+        if ticker and ticker not in grouped[source_key]:
+            grouped[source_key].append(ticker)
+    return grouped
+
+
+def _tab_to_bucket_name(tab_name: str) -> str:
+    label = str(tab_name or "")
+    if "Direct" in label or label == "Peers":
+        return "Direct Peers"
+    if "Sector" in label:
+        return "Sector Peers"
+    if "Industry" in label:
+        return "Industry Peers"
+    if "Theme" in label:
+        return "Theme Peers"
+    if "Benchmark" in label:
+        return "Benchmarks"
+    return "Direct Peers"
+
+
 def _target_row(results_df: pd.DataFrame, target_ticker: str | None) -> pd.Series | None:
     target = normalize_ticker(target_ticker or "")
     if not target or results_df.empty or "Ticker" not in results_df.columns:
@@ -2039,7 +2226,10 @@ def _render_selected_ticker_preview(df: pd.DataFrame, timeframe: str, benchmark:
 
     st.info(_quick_conclusion(row=row, timeframe=timeframe, benchmark=benchmark))
     if st.button("Open in MR-1 Dashboard", type="primary", key=f"open_screener_{selected}"):
+        st.session_state["selected_ticker"] = selected
         st.session_state["ticker_search"] = selected
+        st.session_state["screener_target_ticker"] = selected
+        st.session_state["screener_target_source"] = "Opened from Screener"
         st.session_state["dashboard_tab_selector"] = "Overview"
         st.rerun()
 

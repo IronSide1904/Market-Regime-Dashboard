@@ -56,7 +56,12 @@ from regime_persistence import (
 )
 from relative_context import analyze_relative_context
 from relative_trend_quality import calculate_clean_relative_trend_score
-from screener import render_screener_context_snapshot, render_screener_tab
+from screener import (
+    get_comparison_universe_for_tab,
+    render_screener_context_snapshot,
+    render_screener_tab,
+    sync_main_ticker_to_screener_target,
+)
 from scoring import (
     apply_relative_context_adjustment,
     backtest_metrics,
@@ -254,6 +259,12 @@ def render_dashboard() -> None:
         ticker=ticker,
         comparison_resolution=comparison_resolution,
     )
+    comparison_universe = get_comparison_universe_for_tab(
+        "Peers / Sector / Industry / Theme",
+        selected_ticker=ticker,
+        fallback_builder=lambda: _fallback_comparison_universe(ticker=ticker, benchmark=benchmark, context=context),
+    )
+    context = _context_with_comparison_universe(context, comparison_universe)
     relative_adjusted_score = int(round(apply_relative_context_adjustment(float(latest["MR-1 Score"]), relative_context)))
     relative_adjusted_regime = get_regime(relative_adjusted_score)
     relative_adjusted_exposure = get_exposure(relative_adjusted_regime)
@@ -453,6 +464,7 @@ def render_dashboard() -> None:
             ticker=ticker,
             benchmark=benchmark,
             context=context,
+            comparison_universe=comparison_universe,
             scored=scored,
             timeframe_label=timeframe_label,
             sensitivity=sensitivity,
@@ -480,6 +492,7 @@ def render_dashboard() -> None:
             scored=scored,
             ticker_metadata=ticker_metadata,
             context=context,
+            comparison_universe=comparison_universe,
             timeframe_label=timeframe_label,
             swing_timeframe=swing_timeframe,
             sensitivity=sensitivity,
@@ -659,6 +672,13 @@ def _load_event_context(
 
 
 def _render_top_bar() -> tuple[str, st.delta_generator.DeltaGenerator]:
+    if "selected_ticker" not in st.session_state:
+        st.session_state["selected_ticker"] = DEFAULT_TICKER
+    if "ticker_search" not in st.session_state:
+        st.session_state["ticker_search"] = st.session_state["selected_ticker"]
+    if "screener_target_ticker" not in st.session_state:
+        sync_main_ticker_to_screener_target(str(st.session_state["selected_ticker"]))
+
     container = st.container()
     with container:
         col1, col2, col3 = st.columns([1.1, 1.7, 1.3], vertical_alignment="center")
@@ -668,15 +688,16 @@ def _render_top_bar() -> tuple[str, st.delta_generator.DeltaGenerator]:
             ticker = normalize_ticker(
                 st.text_input(
                     "Search ticker",
-                    value=DEFAULT_TICKER,
                     key="ticker_search",
                     placeholder="AAPL, NVDA, TSLA, QQQ, SPY, BTC-USD, ETH-USD",
                 )
             )
+            if ticker and ticker != st.session_state.get("selected_ticker"):
+                sync_main_ticker_to_screener_target(ticker)
         with col3:
             last_updated_slot = st.empty()
 
-    return ticker or DEFAULT_TICKER, last_updated_slot
+    return normalize_ticker(str(st.session_state.get("selected_ticker") or ticker or DEFAULT_TICKER)), last_updated_slot
 
 
 def _render_last_updated(
@@ -948,6 +969,52 @@ def _apply_peer_override(context, ticker: str, comparison_resolution: dict | Non
     source = f"{context.peer_source} + comparison peer override"
 
     return replace(context, peers=peers, peer_source=source)
+
+
+def _fallback_comparison_universe(ticker: str, benchmark: str, context) -> dict:
+    buckets = {
+        "Target": [normalize_ticker(ticker)],
+        "Direct Peers": _dedupe_symbols(context.peers),
+        "Sector Peers": _dedupe_symbols([context.sector_etf]),
+        "Industry Peers": _dedupe_symbols([context.industry_proxy, context.sub_industry_ticker]),
+        "Theme Peers": _dedupe_symbols([context.theme_ticker]),
+        "Benchmarks": _dedupe_symbols([benchmark, DEFAULT_BENCHMARK]),
+    }
+    return {
+        "target": normalize_ticker(ticker),
+        "benchmark": normalize_ticker(benchmark),
+        "market_benchmark": DEFAULT_BENCHMARK,
+        "buckets": buckets,
+        "tickers": _dedupe_symbols([symbol for values in buckets.values() for symbol in values]),
+        "source": "Auto-detected fallback",
+        "source_label": "Auto-detected fallback",
+        "source_by_bucket": {bucket: "Auto-detected fallback" for bucket in buckets},
+        "available": True,
+        "stale": False,
+    }
+
+
+def _context_with_comparison_universe(context, comparison_universe: dict):
+    buckets = comparison_universe.get("buckets", {}) if isinstance(comparison_universe, dict) else {}
+    direct_peers = _dedupe_symbols(buckets.get("Direct Peers", []))
+    if not direct_peers:
+        return context
+    source = comparison_universe.get("source_label") or comparison_universe.get("source") or context.peer_source
+    return replace(context, peers=direct_peers, peer_source=str(source))
+
+
+def _dedupe_symbols(symbols) -> list[str]:
+    result = []
+    for symbol in symbols or []:
+        ticker = normalize_ticker(str(symbol or ""))
+        if ticker and ticker not in result:
+            result.append(ticker)
+    return result
+
+
+def _symbol_list_text(symbols) -> str:
+    values = _dedupe_symbols(symbols)
+    return ", ".join(values) if values else "N/A"
 
 
 def _validate_or_fallback_comparison(
@@ -1428,7 +1495,12 @@ def _load_volume_metadata(symbols: tuple[str, ...]) -> dict[str, dict]:
     return metadata
 
 
-def _build_volume_comparison_table(ticker: str, ticker_metadata: dict, context) -> pd.DataFrame:
+def _build_volume_comparison_table(
+    ticker: str,
+    ticker_metadata: dict,
+    context,
+    comparison_universe: dict | None = None,
+) -> pd.DataFrame:
     assets = [
         ("Selected ticker", ticker.upper(), "Ticker"),
         ("Sector ETF", context.sector_etf, "Sector ETF"),
@@ -1437,6 +1509,12 @@ def _build_volume_comparison_table(ticker: str, ticker_metadata: dict, context) 
         ("Sub-industry proxy", context.sub_industry_ticker, "Sub-Industry Proxy"),
     ]
     assets.extend((peer, peer, "Peer") for peer in context.peers)
+    buckets = comparison_universe.get("buckets", {}) if isinstance(comparison_universe, dict) else {}
+    assets.extend((peer, peer, "Screener Direct Peer") for peer in buckets.get("Direct Peers", []))
+    assets.extend((peer, peer, "Screener Sector Peer") for peer in buckets.get("Sector Peers", []))
+    assets.extend((peer, peer, "Screener Industry Peer") for peer in buckets.get("Industry Peers", []))
+    assets.extend((peer, peer, "Screener Theme Peer") for peer in buckets.get("Theme Peers", []))
+    assets.extend((peer, peer, "Screener Benchmark") for peer in buckets.get("Benchmarks", []))
 
     deduped_assets = []
     seen = set()
@@ -1661,11 +1739,29 @@ def _style_peer_events_table(table: pd.DataFrame):
     )
 
 
-def _relevant_context_symbols(ticker: str, benchmark: str, context) -> list[str]:
-    return [symbol for symbol, _, _ in _regime_chart_assets(ticker=ticker, benchmark=benchmark, context=context)]
+def _relevant_context_symbols(
+    ticker: str,
+    benchmark: str,
+    context,
+    comparison_universe: dict | None = None,
+) -> list[str]:
+    return [
+        symbol
+        for symbol, _, _ in _regime_chart_assets(
+            ticker=ticker,
+            benchmark=benchmark,
+            context=context,
+            comparison_universe=comparison_universe,
+        )
+    ]
 
 
-def _regime_chart_assets(ticker: str, benchmark: str, context) -> list[tuple[str, str, str]]:
+def _regime_chart_assets(
+    ticker: str,
+    benchmark: str,
+    context,
+    comparison_universe: dict | None = None,
+) -> list[tuple[str, str, str]]:
     candidates = [
         (ticker, "Ticker", "Ticker"),
         (benchmark, "Benchmark", "Benchmark"),
@@ -1675,6 +1771,12 @@ def _regime_chart_assets(ticker: str, benchmark: str, context) -> list[tuple[str
         (context.sub_industry_ticker, "Sub-Industry Proxy", "Sub-Industry"),
         *[(peer, "Peer", "Peer") for peer in context.peers],
     ]
+    buckets = comparison_universe.get("buckets", {}) if isinstance(comparison_universe, dict) else {}
+    candidates.extend((symbol, "Screener Direct Peer", "Peer") for symbol in buckets.get("Direct Peers", []))
+    candidates.extend((symbol, "Screener Sector Peer", "Sector") for symbol in buckets.get("Sector Peers", []))
+    candidates.extend((symbol, "Screener Industry Peer", "Industry") for symbol in buckets.get("Industry Peers", []))
+    candidates.extend((symbol, "Screener Theme Peer", "Theme") for symbol in buckets.get("Theme Peers", []))
+    candidates.extend((symbol, "Screener Benchmark", "Benchmark") for symbol in buckets.get("Benchmarks", []))
     assets = []
     seen = set()
     for candidate, role, group in candidates:
@@ -1689,6 +1791,7 @@ def _render_mr1_regime_score_comparison(
     ticker: str,
     benchmark: str,
     context,
+    comparison_universe: dict | None,
     scored: pd.DataFrame,
     timeframe_label: str,
     sensitivity: str,
@@ -1697,7 +1800,7 @@ def _render_mr1_regime_score_comparison(
     key_prefix: str,
 ) -> None:
     st.subheader("MR-1 Regime Score Comparison")
-    assets = _regime_chart_assets(ticker=ticker, benchmark=benchmark, context=context)
+    assets = _regime_chart_assets(ticker=ticker, benchmark=benchmark, context=context, comparison_universe=comparison_universe)
     symbols = tuple(symbol for symbol, _, _ in assets)
     with st.spinner("Loading MR-1 score histories for comparison..."):
         regime_histories = _load_peer_regime_histories(
@@ -3326,6 +3429,7 @@ def _render_peer_context(
     scored: pd.DataFrame,
     ticker_metadata: dict,
     context,
+    comparison_universe: dict | None,
     timeframe_label: str,
     swing_timeframe: str,
     sensitivity: str,
@@ -3335,11 +3439,18 @@ def _render_peer_context(
     event_context: EventContextResult,
 ) -> None:
     st.subheader("Peers / Sector / Industry / Theme")
-    st.caption(f"Peer source: {context.peer_source}")
+    if comparison_universe and comparison_universe.get("stale") and comparison_universe.get("stale_message"):
+        st.warning(str(comparison_universe.get("stale_message")))
+    st.caption(f"Universe source: {comparison_universe.get('source_label', context.peer_source) if comparison_universe else context.peer_source}")
 
     latest = scored.iloc[-1]
-    volume_table = _build_volume_comparison_table(ticker=ticker, ticker_metadata=ticker_metadata, context=context)
-    _render_peer_context_map(ticker=ticker, benchmark=benchmark, context=context)
+    volume_table = _build_volume_comparison_table(
+        ticker=ticker,
+        ticker_metadata=ticker_metadata,
+        context=context,
+        comparison_universe=comparison_universe,
+    )
+    _render_peer_context_map(ticker=ticker, benchmark=benchmark, context=context, comparison_universe=comparison_universe)
     render_screener_context_snapshot(target_ticker=ticker, title="Latest Screener Bucket Context", show_empty=False)
     _render_scope_badges(
         [
@@ -3413,7 +3524,7 @@ def _render_peer_context(
         )
 
     regime_histories = _load_peer_regime_histories(
-        symbols=tuple(_relevant_context_symbols(ticker=ticker, benchmark=benchmark, context=context)),
+        symbols=tuple(_relevant_context_symbols(ticker=ticker, benchmark=benchmark, context=context, comparison_universe=comparison_universe)),
         benchmark=benchmark.upper(),
         period=TIMEFRAMES[timeframe_label],
         lookback_items=tuple(sorted(lookbacks.items())),
@@ -3421,7 +3532,12 @@ def _render_peer_context(
     )
     if regime_histories:
         st.markdown("**MR-1 Regime Score History**")
-        chart_assets = _regime_chart_assets(ticker=ticker, benchmark=benchmark, context=context)
+        chart_assets = _regime_chart_assets(
+            ticker=ticker,
+            benchmark=benchmark,
+            context=context,
+            comparison_universe=comparison_universe,
+        )
         label_by_symbol = {
             symbol: f"{role}: {symbol}" if role != "Peer" else f"Peer: {symbol}"
             for symbol, role, _ in chart_assets
@@ -3490,18 +3606,27 @@ def _render_peer_context(
             )
 
 
-def _render_peer_context_map(ticker: str, benchmark: str, context) -> None:
-    rows = pd.DataFrame(
-        [
-            ("Ticker", ticker.upper(), "Asset being scored."),
-            ("Benchmark", benchmark.upper(), "Broad market reference for relative strength."),
-            ("Sector ETF", context.sector_etf or "N/A", "Sector-level participation proxy."),
-            ("Industry Proxy", context.industry_proxy or "N/A", "Closer industry or subsector proxy."),
-            ("Theme Proxy", context.theme_ticker or "N/A", "Thematic risk appetite proxy."),
-            ("Peers", ", ".join(context.peers) if context.peers else "N/A", "Comparable tickers used for rank and confirmation."),
-        ],
-        columns=["Context", "Ticker(s)", "Meaning"],
-    )
+def _render_peer_context_map(
+    ticker: str,
+    benchmark: str,
+    context,
+    comparison_universe: dict | None = None,
+) -> None:
+    buckets = comparison_universe.get("buckets", {}) if isinstance(comparison_universe, dict) else {}
+    source_by_bucket = comparison_universe.get("source_by_bucket", {}) if isinstance(comparison_universe, dict) else {}
+    rows = [
+        ("Ticker", ticker.upper(), "Asset being scored.", "Main dashboard search"),
+        ("Benchmark", benchmark.upper(), "Broad market reference for relative strength.", source_by_bucket.get("Benchmarks", "Dashboard benchmark")),
+        ("Sector ETF", context.sector_etf or "N/A", "Sector-level participation proxy.", context.peer_source),
+        ("Industry Proxy", context.industry_proxy or "N/A", "Closer industry or subsector proxy.", context.peer_source),
+        ("Theme Proxy", context.theme_ticker or "N/A", "Thematic risk appetite proxy.", context.peer_source),
+        ("Direct Peers", _symbol_list_text(buckets.get("Direct Peers") or context.peers), "Peers used for direct relative comparison.", source_by_bucket.get("Direct Peers", context.peer_source)),
+        ("Sector Peers", _symbol_list_text(buckets.get("Sector Peers")), "Screener sector bucket used for confirmation.", source_by_bucket.get("Sector Peers", "Auto-detected fallback")),
+        ("Industry Peers", _symbol_list_text(buckets.get("Industry Peers")), "Screener industry bucket used for confirmation.", source_by_bucket.get("Industry Peers", "Auto-detected fallback")),
+        ("Theme Peers", _symbol_list_text(buckets.get("Theme Peers")), "Screener theme bucket used for confirmation.", source_by_bucket.get("Theme Peers", "Auto-detected fallback")),
+        ("Benchmarks", _symbol_list_text(buckets.get("Benchmarks") or [benchmark, DEFAULT_BENCHMARK]), "Benchmark comparison bucket.", source_by_bucket.get("Benchmarks", "Dashboard benchmark")),
+    ]
+    rows = pd.DataFrame(rows, columns=["Context", "Ticker(s)", "Meaning", "Universe Source"])
     st.markdown("**How to read this page**")
     st.dataframe(
         rows,
