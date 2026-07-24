@@ -3031,21 +3031,29 @@ def _render_combined_risk_overlay_headline(combined_risk_overlay: dict, scored: 
         unsafe_allow_html=True,
     )
     col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Final Recommendation", recommendation)
-    col2.metric("Suggested Exposure", _format_pct(float(combined_risk_overlay.get("suggested_exposure", 0))))
-    col3.metric("Position Size", f"{float(combined_risk_overlay.get('position_size_multiplier', 0)):.2f}x")
-    col4.metric("Confidence", str(combined_risk_overlay.get("confidence", "Low")))
+    col1.metric("Core Conviction", f"{float(combined_risk_overlay.get('core_conviction_score', 0)):.1f}")
+    col2.metric("Volatility Adjustment", f"{float(combined_risk_overlay.get('volatility_adjustment', 0)):+.1f}")
+    col3.metric("Pre-Gate Overlay", f"{float(combined_risk_overlay.get('pre_gate_overlay', score)):.1f}")
+    col4.metric("Final Combined Risk Overlay", f"{score} / 100")
+
+    col_a, col_b, col_c, col_d = st.columns(4)
+    col_a.metric("Final Recommendation", recommendation)
+    col_b.metric("Suggested Exposure", _format_pct(float(combined_risk_overlay.get("suggested_exposure", 0))))
+    col_c.metric("Position Size", f"{float(combined_risk_overlay.get('position_size_multiplier', 0)):.2f}x")
+    col_d.metric("Confidence", str(combined_risk_overlay.get("confidence", "Low")))
 
     col5, col6 = st.columns(2)
-    col5.info(f"Main Support: {combined_risk_overlay.get('main_support', 'Unavailable')}")
-    col6.warning(f"Main Warning: {combined_risk_overlay.get('main_warning', 'Unavailable')}")
+    col5.info(f"Main Positive Driver: {combined_risk_overlay.get('main_positive_driver', combined_risk_overlay.get('main_support', 'Unavailable'))}")
+    col6.warning(f"Main Risk: {combined_risk_overlay.get('main_risk', combined_risk_overlay.get('main_warning', 'Unavailable'))}")
     if combined_risk_overlay.get("risk_cap_applied"):
         st.warning(f"Risk Cap Applied: {combined_risk_overlay.get('risk_cap_reason', 'Risk cap applied')}")
+    active_gates = combined_risk_overlay.get("active_hard_gates", []) or []
+    st.caption(f"Active Hard Gates: {', '.join(active_gates) if active_gates else 'None'}")
     if scored is not None and not scored.empty:
         with st.expander("Combined Risk Overlay History", expanded=False):
             st.caption(
-                "Estimated history uses historical MR-1 plus the latest setup, volume, and volatility components. "
-                "Current risk caps remain the final decision layer."
+                "Estimated history uses historical MR-1 plus latest relative trend, volume, swing timing, and the current volatility modifier. "
+                "Hard gates remain the final decision layer."
             )
             st.plotly_chart(
                 _combined_overlay_history_chart(scored=scored, combined_risk_overlay=combined_risk_overlay),
@@ -3080,6 +3088,27 @@ def _render_final_decision(combined_risk_overlay: dict) -> None:
 
 
 def _combined_overlay_component_table(combined_risk_overlay: dict) -> pd.DataFrame:
+    details = combined_risk_overlay.get("component_details", []) or []
+    if details:
+        rows = pd.DataFrame(details)
+        if "Score" in rows.columns:
+            rows["Score"] = rows["Score"].apply(lambda value: "Unavailable" if pd.isna(value) else f"{float(value):.0f} / 100")
+        if "Weighted Contribution" in rows.columns:
+            rows["Weighted Contribution"] = rows["Weighted Contribution"].apply(lambda value: "N/A" if pd.isna(value) else f"{float(value):+.1f}")
+        return rows[
+            [
+                "Component",
+                "Score",
+                "Weight or Modifier",
+                "Weighted Contribution",
+                "Status",
+                "Warning",
+                "Main Driver",
+                "Confidence",
+                "Selected Timeframe",
+            ]
+        ]
+
     labels = {
         "mr1_score": "MR-1 Final Score",
         "clean_relative_trend_score": "Clean Relative Trend",
@@ -3097,6 +3126,7 @@ def _combined_overlay_component_table(combined_risk_overlay: dict) -> pd.DataFra
             {
                 "Component": label,
                 "Score": "Unavailable" if score is None else f"{float(score):.0f} / 100",
+                "Weight or Modifier": "Risk Modifier" if key == "swing_volatility" else "Core Weight",
                 "Weighted Contribution": "N/A" if contribution is None else f"{float(contribution):.1f}",
             }
         )
@@ -3110,10 +3140,10 @@ def _combined_overlay_history_chart(scored: pd.DataFrame, combined_risk_overlay:
         return _finish_chart(fig, title="Combined Risk Overlay History")
 
     component_scores = combined_risk_overlay.get("component_scores", {}) or {}
-    weights = COMBINED_RISK_OVERLAY_CONFIG["weights"]
+    weights = COMBINED_RISK_OVERLAY_CONFIG["core_conviction_weights"]
     static_contribution = 0.0
     static_weight = 0.0
-    for key in ["clean_relative_trend_score", "swing_score", "volume_confirmation", "swing_volatility"]:
+    for key in ["clean_relative_trend_score", "volume_confirmation", "swing_score"]:
         value = component_scores.get(key)
         if value is None:
             continue
@@ -3121,7 +3151,9 @@ def _combined_overlay_history_chart(scored: pd.DataFrame, combined_risk_overlay:
         static_weight += float(weights[key])
     mr1_weight = float(weights["mr1_score"])
     divisor = mr1_weight + static_weight
+    volatility_adjustment = float(combined_risk_overlay.get("volatility_adjustment", 0))
     overlay_series = (scored["MR-1 Score"] * mr1_weight + static_contribution) / divisor if divisor else scored["MR-1 Score"]
+    overlay_series = overlay_series + volatility_adjustment
     overlay_series = overlay_series.clip(lower=0, upper=100)
 
     fig.add_trace(
@@ -3140,10 +3172,10 @@ def _combined_overlay_history_chart(scored: pd.DataFrame, combined_risk_overlay:
             line=dict(color="#94a3b8", width=1.8, dash="dot"),
         )
     )
-    fig.add_hrect(y0=80, y1=100, fillcolor="rgba(34, 197, 94, 0.12)", line_width=0, annotation_text="Full Risk")
-    fig.add_hrect(y0=65, y1=80, fillcolor="rgba(34, 197, 94, 0.07)", line_width=0, annotation_text="Risk Allowed")
-    fig.add_hrect(y0=50, y1=65, fillcolor="rgba(245, 158, 11, 0.10)", line_width=0, annotation_text="Selective")
-    fig.add_hrect(y0=0, y1=35, fillcolor="rgba(239, 68, 68, 0.10)", line_width=0, annotation_text="Avoid")
+    fig.add_hrect(y0=80, y1=100, fillcolor="rgba(34, 197, 94, 0.12)", line_width=0, annotation_text="High Conviction")
+    fig.add_hrect(y0=70, y1=80, fillcolor="rgba(34, 197, 94, 0.07)", line_width=0, annotation_text="Strong")
+    fig.add_hrect(y0=50, y1=70, fillcolor="rgba(245, 158, 11, 0.10)", line_width=0, annotation_text="Watch / Constructive")
+    fig.add_hrect(y0=0, y1=40, fillcolor="rgba(239, 68, 68, 0.10)", line_width=0, annotation_text="Avoid")
     fig.update_yaxes(range=[0, 100])
     return _finish_chart(fig, title="Combined Risk Overlay History")
 
@@ -3870,12 +3902,15 @@ def _render_swing_volatility_card(volatility_context: dict) -> None:
 
 def _render_swing_card(signal) -> None:
     status_class = signal.status.lower()
+    score_label = f"{signal.score} / {signal.max_score}" if signal.contributes_to_score else "Risk note"
+    scoring_note = "" if signal.contributes_to_score else '<div class="signal-row">Does not add to Swing Score</div>'
     st.markdown(
         f"""
         <div class="signal-card signal-{status_class}">
             <div class="signal-title">{signal.name}</div>
             <div class="signal-status {status_class}">{signal.status}</div>
-            <div class="signal-score">{signal.score} / {signal.max_score}</div>
+            <div class="signal-score">{score_label}</div>
+            {scoring_note}
             <div class="signal-row">Current: {signal.current_value}</div>
             <p>{signal.explanation}</p>
         </div>

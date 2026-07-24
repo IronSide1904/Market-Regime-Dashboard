@@ -424,7 +424,8 @@ def _score_signals(
             int(vol_score),
             5,
             _format_pct(atr_pct),
-            f"Lower ATR is cleaner. This {profile['scope'].lower()} horizon treats <= {profile['atr_clean']:.1%} as clean.",
+            f"Non-scoring risk note. Swing Volatility now handles ATR and realized-volatility risk separately; this {profile['scope'].lower()} horizon treats <= {profile['atr_clean']:.1%} as clean.",
+            False,
         ),
     ]
 
@@ -517,8 +518,8 @@ def _swing_exposure(action: str, latest: pd.Series, market_regime: str, profile:
 
 
 def _drivers(signals: list[SwingSignal]) -> tuple[str, str]:
-    positives = [signal for signal in signals if signal.score > 0]
-    risks = [signal for signal in signals if signal.score < signal.max_score * 0.5]
+    positives = [signal for signal in signals if signal.contributes_to_score and signal.score > 0]
+    risks = [signal for signal in signals if signal.contributes_to_score and signal.score < signal.max_score * 0.5]
     positive = max(positives, key=lambda signal: signal.score).name if positives else "None"
     risk = min(risks, key=lambda signal: signal.score).name if risks else "No major swing risk"
     return positive, risk
