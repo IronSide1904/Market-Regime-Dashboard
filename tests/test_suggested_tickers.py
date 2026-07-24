@@ -12,8 +12,10 @@ if str(PROJECT_ROOT) not in sys.path:
 from config import SCREENER_PEER_MAP, SCREENER_THEME_GROUPS  # noqa: E402
 from screener import (  # noqa: E402
     build_suggested_comparison_tickers,
+    build_ticker_comparison_universe,
     get_comparison_universe_for_tab,
     sync_suggested_tickers_to_ui,
+    validate_bucket_uniqueness,
 )
 
 
@@ -55,14 +57,21 @@ class SuggestedTickersTests(unittest.TestCase):
         self.assertTrue(suggested["manual_peer_map_hit"])
         self.assertEqual(suggested["theme"], "Bitcoin Miners")
         self.assertEqual(suggested["theme_proxy"], "IBIT")
-        for ticker in ["HUT", "MARA", "RIOT", "CLSK", "IREN", "COIN", "MSTR", "IBIT", "QQQ", "SPY"]:
+        for ticker in ["HUT", "MARA", "RIOT", "CLSK", "IREN", "COIN", "MSTR", "IBIT", "BITB", "FBTC", "QQQ", "SPY"]:
             self.assertIn(ticker, suggested["suggested_tickers"])
         self.assertGreater(len(suggested["suggested_tickers"]), 3)
-        self.assertIn("MARA", suggested["buckets"]["Direct Peers"])
-        self.assertIn("MARA", suggested["buckets"]["Sector Peers"])
-        self.assertIn("MARA", suggested["buckets"]["Industry Peers"])
-        self.assertIn("COIN", suggested["buckets"]["Theme Peers"])
-        self.assertEqual(suggested["buckets"]["Benchmarks"], ["QQQ", "SPY"])
+        self.assertEqual(suggested["buckets"]["Target"]["tickers"], ["HUT"])
+        self.assertIn("MARA", suggested["buckets"]["Direct Peers"]["tickers"])
+        self.assertEqual(suggested["buckets"]["Sector Peers"]["tickers"], [])
+        self.assertIn("Sector classification", suggested["buckets"]["Sector Peers"]["warning"])
+        self.assertIn("MARA", suggested["buckets"]["Industry Peers"]["tickers"])
+        self.assertIn("COIN", suggested["buckets"]["Theme Peers"]["tickers"])
+        self.assertIn("BITB", suggested["buckets"]["Theme Peers"]["tickers"])
+        self.assertNotIn("HUT", suggested["buckets"]["Direct Peers"]["tickers"])
+        self.assertNotIn("HUT", suggested["buckets"]["Industry Peers"]["tickers"])
+        self.assertNotIn("HUT", suggested["buckets"]["Theme Peers"]["tickers"])
+        self.assertEqual(suggested["buckets"]["Benchmarks"]["tickers"], ["QQQ", "SPY"])
+        self.assertFalse(validate_bucket_uniqueness(suggested))
 
     def test_unknown_fallback_includes_benchmarks_not_target_only(self):
         suggested = build_suggested_comparison_tickers(
@@ -75,8 +84,8 @@ class SuggestedTickersTests(unittest.TestCase):
         )
 
         self.assertEqual(suggested["suggested_tickers"], ["UNKNOWNX", "QQQ", "SPY"])
-        self.assertEqual(suggested["buckets"]["Target"], ["UNKNOWNX"])
-        self.assertEqual(suggested["buckets"]["Benchmarks"], ["QQQ", "SPY"])
+        self.assertEqual(suggested["buckets"]["Target"]["tickers"], ["UNKNOWNX"])
+        self.assertEqual(suggested["buckets"]["Benchmarks"]["tickers"], ["QQQ", "SPY"])
         self.assertTrue(suggested["warnings"])
 
     def test_suggested_universe_feeds_comparison_tabs_before_screener_run(self):
@@ -89,7 +98,24 @@ class SuggestedTickersTests(unittest.TestCase):
         self.assertEqual(universe["source_label"], "Suggested comparison universe")
         self.assertEqual(universe["theme_proxy"], "IBIT")
         self.assertIn("MARA", universe["buckets"]["Direct Peers"])
+        self.assertEqual(universe["buckets"]["Sector Peers"], [])
         self.assertIn("IBIT", universe["buckets"]["Theme Peers"])
+        self.assertIn("Sector classification", universe["warning_by_bucket"]["Sector Peers"])
+
+    def test_ticker_comparison_universe_uses_distinct_bucket_lists(self):
+        universe = build_ticker_comparison_universe(
+            target_ticker="HUT",
+            peer_map=SCREENER_PEER_MAP,
+            theme_groups=SCREENER_THEME_GROUPS,
+            include_benchmarks=True,
+        )
+
+        self.assertEqual(universe["buckets"]["HUT"], ["Target"])
+        self.assertIn("Direct Peer", universe["buckets"]["MARA"])
+        self.assertIn("Industry Peer", universe["buckets"]["MARA"])
+        self.assertNotIn("Sector Peer", universe["buckets"]["MARA"])
+        self.assertIn("Theme Peer", universe["buckets"]["COIN"])
+        self.assertIn("Benchmark", universe["buckets"]["QQQ"])
 
     def test_sync_preserves_existing_user_edits_without_overwrite(self):
         suggested = build_suggested_comparison_tickers("AMD")

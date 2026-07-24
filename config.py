@@ -708,12 +708,15 @@ SCREENER_PEER_MAP = {
     "HUT": {
         "theme": "Bitcoin Miners",
         "direct_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
-        "sector_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
+        "sector_peers": [],
         "industry_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
-        "theme_peers": ["HUT", "MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE", "COIN", "MSTR", "IBIT"],
+        "theme_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE", "COIN", "MSTR", "IBIT", "BITB", "FBTC"],
+        "sector_proxy": "XLF",
+        "industry_proxy": "IBIT",
         "benchmark": "QQQ",
         "market_benchmark": "SPY",
         "theme_proxy": "IBIT",
+        "sector_warning": "Sector classification may be unreliable for Bitcoin miners.",
     },
     "AMD": {
         "theme": "AI Semiconductors",

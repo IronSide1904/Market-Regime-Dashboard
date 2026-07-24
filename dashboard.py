@@ -3710,19 +3710,20 @@ def _render_peer_context_map(
 ) -> None:
     buckets = comparison_universe.get("buckets", {}) if isinstance(comparison_universe, dict) else {}
     source_by_bucket = comparison_universe.get("source_by_bucket", {}) if isinstance(comparison_universe, dict) else {}
+    warning_by_bucket = comparison_universe.get("warning_by_bucket", {}) if isinstance(comparison_universe, dict) else {}
     rows = [
-        ("Ticker", ticker.upper(), "Asset being scored.", "Main dashboard search"),
-        ("Benchmark", benchmark.upper(), "Broad market reference for relative strength.", source_by_bucket.get("Benchmarks", "Dashboard benchmark")),
-        ("Sector ETF", context.sector_etf or "N/A", "Sector-level participation proxy.", context.peer_source),
-        ("Industry Proxy", context.industry_proxy or "N/A", "Closer industry or subsector proxy.", context.peer_source),
-        ("Theme Proxy", context.theme_ticker or "N/A", "Thematic risk appetite proxy.", context.peer_source),
-        ("Direct Peers", _symbol_list_text(buckets.get("Direct Peers") or context.peers), "Peers used for direct relative comparison.", source_by_bucket.get("Direct Peers", context.peer_source)),
-        ("Sector Peers", _symbol_list_text(buckets.get("Sector Peers")), "Screener sector bucket used for confirmation.", source_by_bucket.get("Sector Peers", "Auto-detected fallback")),
-        ("Industry Peers", _symbol_list_text(buckets.get("Industry Peers")), "Screener industry bucket used for confirmation.", source_by_bucket.get("Industry Peers", "Auto-detected fallback")),
-        ("Theme Peers", _symbol_list_text(buckets.get("Theme Peers")), "Screener theme bucket used for confirmation.", source_by_bucket.get("Theme Peers", "Auto-detected fallback")),
-        ("Benchmarks", _symbol_list_text(buckets.get("Benchmarks") or [benchmark, DEFAULT_BENCHMARK]), "Benchmark comparison bucket.", source_by_bucket.get("Benchmarks", "Dashboard benchmark")),
+        ("Ticker", ticker.upper(), "Asset being scored.", "Main dashboard search", ""),
+        ("Benchmark", benchmark.upper(), "Broad market reference for relative strength.", source_by_bucket.get("Benchmarks", "Dashboard benchmark"), warning_by_bucket.get("Benchmarks", "")),
+        ("Sector ETF", context.sector_etf or "N/A", "Sector-level participation proxy.", context.peer_source, ""),
+        ("Industry Proxy", context.industry_proxy or "N/A", "Closer industry or subsector proxy.", context.peer_source, ""),
+        ("Theme Proxy", context.theme_ticker or "N/A", "Thematic risk appetite proxy.", context.peer_source, ""),
+        ("Direct Peers", _symbol_list_text(buckets.get("Direct Peers") or context.peers), "Peers used for direct relative comparison.", source_by_bucket.get("Direct Peers", context.peer_source), warning_by_bucket.get("Direct Peers", "")),
+        ("Sector Peers", _symbol_list_text(buckets.get("Sector Peers")), "Screener sector bucket used for confirmation.", source_by_bucket.get("Sector Peers", "Auto-detected fallback"), warning_by_bucket.get("Sector Peers", "")),
+        ("Industry Peers", _symbol_list_text(buckets.get("Industry Peers")), "Screener industry bucket used for confirmation.", source_by_bucket.get("Industry Peers", "Auto-detected fallback"), warning_by_bucket.get("Industry Peers", "")),
+        ("Theme Peers", _symbol_list_text(buckets.get("Theme Peers")), "Screener theme bucket used for confirmation.", source_by_bucket.get("Theme Peers", "Auto-detected fallback"), warning_by_bucket.get("Theme Peers", "")),
+        ("Benchmarks", _symbol_list_text(buckets.get("Benchmarks") or [benchmark, DEFAULT_BENCHMARK]), "Benchmark comparison bucket.", source_by_bucket.get("Benchmarks", "Dashboard benchmark"), warning_by_bucket.get("Benchmarks", "")),
     ]
-    rows = pd.DataFrame(rows, columns=["Context", "Ticker(s)", "Meaning", "Universe Source"])
+    rows = pd.DataFrame(rows, columns=["Context", "Ticker(s)", "Meaning", "Universe Source", "Warning"])
     st.markdown("**How to read this page**")
     st.dataframe(
         rows,
