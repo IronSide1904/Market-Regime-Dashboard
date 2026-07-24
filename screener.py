@@ -1531,6 +1531,16 @@ def render_bucket_analysis_section(
     for tab, bucket_name in zip(tabs, tab_names):
         with tab:
             if bucket_name == "All Buckets Overlay":
+                load_overlay = st.checkbox(
+                    "Load overlay history chart",
+                    value=False,
+                    key="bucket_overlay_load_history",
+                    help="This chart recalculates approximate history for several tickers. Keep it off for faster Screener loading.",
+                )
+                if not load_overlay:
+                    st.info("Overlay history is paused for faster loading. Turn this on when you want the multi-bucket history chart.")
+                    continue
+
                 limit = st.slider(
                     "Overlay chart ticker limit",
                     min_value=3,
@@ -1541,14 +1551,15 @@ def render_bucket_analysis_section(
                 )
                 selected = _select_overlay_history_tickers(results_df, target_ticker=target_ticker, limit=limit)
                 st.caption(f"Showing approximate overlay history for: {', '.join(selected)}")
-                history = calculate_overlay_history_for_bucket_tickers(
-                    tickers=selected,
-                    benchmark=benchmark,
-                    market_benchmark=market_benchmark,
-                    timeframe=timeframe,
-                    max_tickers=limit,
-                    ticker_data=ticker_data,
-                )
+                with st.spinner("Calculating overlay history..."):
+                    history = calculate_overlay_history_for_bucket_tickers(
+                        tickers=selected,
+                        benchmark=benchmark,
+                        market_benchmark=market_benchmark,
+                        timeframe=timeframe,
+                        max_tickers=limit,
+                        ticker_data=ticker_data,
+                    )
                 render_combined_overlay_history_chart(history, target_ticker=target_ticker)
                 continue
 
