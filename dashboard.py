@@ -675,6 +675,12 @@ def _load_event_context(
 
 
 def _render_top_bar() -> tuple[str, st.delta_generator.DeltaGenerator]:
+    pending_dashboard_ticker = normalize_ticker(str(st.session_state.pop("pending_dashboard_ticker", "")))
+    if pending_dashboard_ticker:
+        st.session_state["selected_ticker"] = pending_dashboard_ticker
+        st.session_state["ticker_search"] = pending_dashboard_ticker
+        st.session_state["screener_target_ticker"] = pending_dashboard_ticker
+        st.session_state["screener_target_source"] = "Opened from Screener"
     if "selected_ticker" not in st.session_state:
         st.session_state["selected_ticker"] = DEFAULT_TICKER
     if "ticker_search" not in st.session_state:

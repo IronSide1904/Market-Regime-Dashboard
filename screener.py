@@ -1309,8 +1309,7 @@ def _render_screener_controls() -> dict:
         st.session_state["screener_target_source"] = "Screener manual input"
         st.warning("Screener target differs from main dashboard ticker.")
         if st.button(f"Open {target_ticker} in Dashboard", key=f"open_screener_target_{target_ticker}"):
-            st.session_state["selected_ticker"] = target_ticker
-            st.session_state["ticker_search"] = target_ticker
+            st.session_state["pending_dashboard_ticker"] = target_ticker
             st.session_state["screener_target_ticker"] = target_ticker
             st.session_state["screener_target_source"] = "Opened from Screener"
             st.session_state["dashboard_tab_selector"] = "Overview"
@@ -2533,8 +2532,7 @@ def _render_selected_ticker_preview(df: pd.DataFrame, timeframe: str, benchmark:
 
     st.info(_quick_conclusion(row=row, timeframe=timeframe, benchmark=benchmark))
     if st.button("Open in MR-1 Dashboard", type="primary", key=f"open_screener_{selected}"):
-        st.session_state["selected_ticker"] = selected
-        st.session_state["ticker_search"] = selected
+        st.session_state["pending_dashboard_ticker"] = selected
         st.session_state["screener_target_ticker"] = selected
         st.session_state["screener_target_source"] = "Opened from Screener"
         st.session_state["dashboard_tab_selector"] = "Overview"
