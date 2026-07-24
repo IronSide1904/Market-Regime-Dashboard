@@ -20,11 +20,29 @@ from config import (
     SCREENER_THEME_GROUPS,
     SCREENER_WATCHLISTS,
     SECTOR_ETF_MAP,
-    SUGGESTED_TICKERS_CONFIG,
 )
 from data import normalize_ticker
 from finviz_fetcher import configured_finviz_columns, fetch_finviz_export, normalize_finviz_dataframe, remove_dead_local_proxy
 from turnover import calculate_turnover_metrics, resolve_share_count_for_turnover
+
+try:
+    from config import SUGGESTED_TICKERS_CONFIG as PROJECT_SUGGESTED_TICKERS_CONFIG
+except ImportError:
+    PROJECT_SUGGESTED_TICKERS_CONFIG = {}
+
+SUGGESTED_TICKERS_CONFIG = {
+    "enabled": True,
+    "auto_fill_on_ticker_change": True,
+    "preserve_user_edits": True,
+    "include_target": True,
+    "include_benchmarks_in_screener": True,
+    "include_benchmarks_in_sidebar": False,
+    "default_benchmark": "QQQ",
+    "default_market_benchmark": "SPY",
+    "max_suggested_tickers": 50,
+    "manual_map_priority": True,
+    **PROJECT_SUGGESTED_TICKERS_CONFIG,
+}
 
 
 SCREENER_TIMEFRAME_WINDOWS = {

@@ -25,7 +25,6 @@ from config import (
     RELATIVE_TREND_QUALITY_CONFIG,
     SCREENER_PEER_OVERRIDE_CONFIG,
     SENSITIVITY_LOOKBACKS,
-    SUGGESTED_TICKERS_CONFIG,
     SWING_TIMEFRAMES,
     SWING_TIMEFRAME_TO_VOLATILITY_PRESET,
     TIMEFRAME_PRESETS,
@@ -58,6 +57,7 @@ from regime_persistence import (
 from relative_context import analyze_relative_context
 from relative_trend_quality import calculate_clean_relative_trend_score
 from screener import (
+    SUGGESTED_TICKERS_CONFIG,
     ensure_suggested_tickers_for_selected_ticker,
     get_comparison_universe_for_tab,
     normalize_ticker_list,
