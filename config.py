@@ -666,9 +666,10 @@ SUGGESTED_TICKERS_CONFIG = {
 SCREENER_WATCHLISTS = {
     "Mega Cap Tech": ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL"],
     "AI Semis": ["NVDA", "AMD", "AVGO", "MRVL", "MU", "ARM", "TSM", "ASML"],
+    "Bitcoin Miners": ["HUT", "MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
     "Cybersecurity": ["CRWD", "PANW", "ZS", "S", "FTNT", "OKTA"],
     "Software Growth": ["DDOG", "SNOW", "NET", "MDB", "PLTR", "HUBS"],
-    "Crypto Proxies": ["COIN", "MSTR", "MARA", "RIOT", "IBIT"],
+    "Crypto Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
 }
 
 SCREENER_THEME_GROUPS = {
@@ -676,8 +677,11 @@ SCREENER_THEME_GROUPS = {
     "AI Semiconductors": ["NVDA", "AMD", "AVGO", "MRVL", "MU", "ARM", "TSM", "ASML"],
     "AI Software": ["PLTR", "SNOW", "DDOG", "NET", "MDB", "AI"],
     "Cybersecurity": ["CRWD", "PANW", "ZS", "FTNT", "OKTA", "S"],
-    "Bitcoin Proxies": ["COIN", "MSTR", "MARA", "RIOT", "IBIT"],
+    "Bitcoin Miners": ["HUT", "MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
+    "Crypto Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
+    "Bitcoin Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
     "Ad Tech": ["APP", "TTD", "MGNI", "PUBM", "IAS"],
+    "Capital Markets": ["MS", "GS", "SCHW", "HOOD", "IBKR", "CME", "NDAQ", "ICE", "CBOE"],
 }
 
 SCREENER_TARGET_TICKER_CONFIG = {
@@ -701,11 +705,25 @@ SCREENER_PEER_OVERRIDE_CONFIG = {
 }
 
 SCREENER_PEER_MAP = {
+    "HUT": {
+        "theme": "Bitcoin Miners",
+        "direct_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
+        "sector_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
+        "industry_peers": ["MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
+        "theme_peers": ["HUT", "MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE", "COIN", "MSTR", "IBIT"],
+        "benchmark": "QQQ",
+        "market_benchmark": "SPY",
+        "theme_proxy": "IBIT",
+    },
     "AMD": {
         "theme": "AI Semiconductors",
         "direct_peers": ["NVDA", "INTC", "AVGO", "MRVL", "MU", "ARM", "QCOM", "TSM", "ASML"],
+        "sector_peers": ["NVDA", "INTC", "AVGO", "MRVL", "MU", "ARM", "QCOM", "TSM", "ASML"],
+        "industry_peers": ["NVDA", "INTC", "AVGO", "MRVL", "MU", "ARM", "QCOM", "TSM", "ASML"],
+        "theme_peers": ["NVDA", "AMD", "AVGO", "MRVL", "MU", "ARM", "TSM", "ASML"],
         "benchmark": "QQQ",
         "market_benchmark": "SPY",
+        "theme_proxy": "SMH",
     },
     "NVDA": {
         "theme": "AI Semiconductors",

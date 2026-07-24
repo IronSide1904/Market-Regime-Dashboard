@@ -850,6 +850,22 @@ def _render_sidebar(ticker: str) -> tuple[str, str, str, str, str, str, str, str
                     f"{st.session_state.get('suggested_tickers_source', 'fallback')}. "
                     "Edit this list to override the comparison universe."
                 )
+                if DEBUG_MODE:
+                    suggested_debug = st.session_state.get("suggested_comparison_universe", {})
+                    if isinstance(suggested_debug, dict):
+                        st.markdown("**Suggested ticker debug**")
+                        st.json(
+                            {
+                                "suggested_ticker_source": suggested_debug.get("source", "fallback"),
+                                "manual_peer_map_hit": bool(suggested_debug.get("manual_peer_map_hit", False)),
+                                "theme_detected": suggested_debug.get("theme") or "N/A",
+                                "sector_detected": suggested_debug.get("sector") or "N/A",
+                                "industry_detected": suggested_debug.get("industry") or "N/A",
+                                "suggested_ticker_count": len(suggested_debug.get("suggested_tickers", [])),
+                                "bucket_counts": suggested_debug.get("bucket_counts", {}),
+                                "warnings": suggested_debug.get("warnings", []),
+                            }
+                        )
                 if st.button("Reset to suggested tickers", key=f"reset_sidebar_suggestions_{normalized_ticker}"):
                     ensure_suggested_tickers_for_selected_ticker(normalized_ticker, overwrite_existing=True)
                     st.rerun()
@@ -1030,10 +1046,16 @@ def _fallback_comparison_universe(ticker: str, benchmark: str, context) -> dict:
 def _context_with_comparison_universe(context, comparison_universe: dict):
     buckets = comparison_universe.get("buckets", {}) if isinstance(comparison_universe, dict) else {}
     direct_peers = _dedupe_symbols(buckets.get("Direct Peers", []))
-    if not direct_peers:
+    theme_proxy = normalize_ticker(str(comparison_universe.get("theme_proxy") or ""))
+    if not direct_peers and not theme_proxy:
         return context
     source = comparison_universe.get("source_label") or comparison_universe.get("source") or context.peer_source
-    return replace(context, peers=direct_peers, peer_source=str(source))
+    updates = {"peer_source": str(source)}
+    if direct_peers:
+        updates["peers"] = direct_peers
+    if theme_proxy:
+        updates["theme_ticker"] = theme_proxy
+    return replace(context, **updates)
 
 
 def _dedupe_symbols(symbols) -> list[str]:

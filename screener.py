@@ -279,14 +279,23 @@ def build_suggested_comparison_tickers(
     warnings: list[str] = []
 
     mapped = peer_map.get(target, {}) if isinstance(peer_map, dict) else {}
+    manual_peer_map_hit = bool(mapped)
     peer_tickers: list[str] = []
+    sector_peer_tickers: list[str] = []
+    industry_peer_tickers: list[str] = []
+    explicit_theme_tickers: list[str] = []
+    theme_proxy = ""
     theme = ""
     source = "fallback"
     if isinstance(mapped, dict):
         peer_tickers = normalize_ticker_list(mapped.get("direct_peers", []))
+        sector_peer_tickers = normalize_ticker_list(mapped.get("sector_peers", []))
+        industry_peer_tickers = normalize_ticker_list(mapped.get("industry_peers", []))
+        explicit_theme_tickers = normalize_ticker_list(mapped.get("theme_peers", []))
         theme = str(mapped.get("theme") or "")
         benchmark = normalize_ticker(str(mapped.get("benchmark") or benchmark))
         market_benchmark = normalize_ticker(str(mapped.get("market_benchmark") or market_benchmark))
+        theme_proxy = normalize_ticker(str(mapped.get("theme_proxy") or ""))
     elif isinstance(mapped, (list, tuple, set)):
         peer_tickers = normalize_ticker_list(list(mapped))
 
@@ -300,14 +309,14 @@ def build_suggested_comparison_tickers(
             peer_map=peer_map,
             metadata=metadata,
         )
-    theme_tickers = normalize_ticker_list(theme_groups.get(theme, [])) if theme else []
+    theme_tickers = explicit_theme_tickers or (normalize_ticker_list(theme_groups.get(theme, [])) if theme else [])
     if theme_tickers and source == "fallback":
         source = "theme_group_membership"
 
     sector = str(metadata.get("sector") or metadata.get("Sector") or "")
     industry = str(metadata.get("industry") or metadata.get("Industry") or "")
-    sector_tickers = normalize_ticker_list([SECTOR_ETF_MAP.get(sector, "")]) if sector else []
-    industry_tickers: list[str] = []
+    sector_tickers = sector_peer_tickers or (normalize_ticker_list([SECTOR_ETF_MAP.get(sector, "")]) if sector else [])
+    industry_tickers = industry_peer_tickers
     if sector_tickers and source == "fallback":
         source = "sector_metadata"
 
@@ -324,6 +333,14 @@ def build_suggested_comparison_tickers(
         warnings.append(f"No mapped peers found for {target}; using benchmark fallback.")
         benchmarks = normalize_ticker_list([benchmark or "QQQ", market_benchmark or "SPY"])
 
+    buckets = {
+        "Target": normalize_ticker_list([target]) if target else [],
+        "Direct Peers": peer_tickers,
+        "Sector Peers": sector_tickers,
+        "Industry Peers": industry_tickers,
+        "Theme Peers": theme_tickers,
+        "Benchmarks": benchmarks,
+    }
     suggested = normalize_ticker_list(
         [
             *([target] if include_target and target else []),
@@ -344,10 +361,16 @@ def build_suggested_comparison_tickers(
         "sector_tickers": sector_tickers[:max_tickers],
         "industry_tickers": industry_tickers[:max_tickers],
         "benchmarks": benchmarks,
+        "buckets": {bucket: values[:max_tickers] for bucket, values in buckets.items()},
         "source": source,
+        "manual_peer_map_hit": manual_peer_map_hit,
         "theme": theme,
         "sector": sector,
         "industry": industry,
+        "benchmark": benchmark,
+        "market_benchmark": market_benchmark,
+        "theme_proxy": theme_proxy,
+        "bucket_counts": {bucket: len(values) for bucket, values in buckets.items()},
         "warnings": warnings,
     }
 
@@ -382,6 +405,15 @@ def sync_suggested_tickers_to_ui(
     preserve_edits = bool(config.get("preserve_user_edits", True))
 
     st.session_state["suggested_comparison_tickers"] = suggested_tickers
+    st.session_state["suggested_comparison_universe"] = {
+        **suggested,
+        "suggested_tickers": suggested_tickers,
+        "buckets": {
+            bucket: normalize_ticker_list(values)
+            for bucket, values in (suggested.get("buckets") or {}).items()
+        },
+    }
+    st.session_state["suggested_bucket_map"] = st.session_state["suggested_comparison_universe"]["buckets"]
     st.session_state["suggested_sidebar_tickers"] = sidebar_tickers
     st.session_state["suggested_screener_tickers"] = screener_tickers
     st.session_state["suggested_tickers_source"] = str(suggested.get("source") or "fallback")
@@ -444,6 +476,7 @@ def save_screener_universe_to_session(final_universe: dict) -> None:
         "theme": final_universe.get("theme"),
         "benchmark": normalize_ticker(str(final_universe.get("benchmark") or SCREENER_CONFIG["default_benchmark"])),
         "market_benchmark": normalize_ticker(str(final_universe.get("market_benchmark") or SCREENER_CONFIG["default_market_benchmark"])),
+        "theme_proxy": normalize_ticker(str(final_universe.get("theme_proxy") or "")),
         "buckets": buckets,
         "tickers": normalize_ticker_list(final_universe.get("tickers", [])),
         "bucket_metadata": final_universe.get("bucket_metadata", {}),
@@ -491,6 +524,29 @@ def get_comparison_universe_for_tab(
             },
         }
 
+    suggested = st.session_state.get("suggested_comparison_universe")
+    if isinstance(suggested, dict) and normalize_ticker(str(suggested.get("target") or "")) == selected:
+        buckets = suggested.get("buckets", {}) if isinstance(suggested.get("buckets"), dict) else {}
+        return {
+            "target": selected,
+            "theme": suggested.get("theme"),
+            "benchmark": normalize_ticker(str(suggested.get("benchmark") or SCREENER_CONFIG["default_benchmark"])),
+            "market_benchmark": normalize_ticker(str(suggested.get("market_benchmark") or SCREENER_CONFIG["default_market_benchmark"])),
+            "theme_proxy": normalize_ticker(str(suggested.get("theme_proxy") or "")),
+            "buckets": buckets,
+            "tickers": normalize_ticker_list(suggested.get("suggested_tickers", [])),
+            "source": "Suggested comparison universe",
+            "available": True,
+            "stale": False,
+            "selected_bucket": bucket_name,
+            "selected_symbols": normalize_ticker_list(buckets.get(bucket_name, [])),
+            "source_label": "Suggested comparison universe",
+            "source_by_bucket": {
+                name: f"Suggested {name}"
+                for name in ["Direct Peers", "Sector Peers", "Industry Peers", "Theme Peers", "Benchmarks"]
+            },
+        }
+
     fallback = fallback_builder() if callable(fallback_builder) else {}
     fallback = fallback if isinstance(fallback, dict) else {}
     stale = isinstance(saved, dict) and normalize_ticker(str(saved.get("target") or "")) not in {"", selected}
@@ -518,6 +574,24 @@ def is_screener_universe_stale(selected_ticker: str) -> bool:
     return bool(saved_target and selected and saved_target != selected)
 
 
+def get_context_table_rows_from_suggested_universe(suggested: dict) -> list[dict]:
+    """
+    Build context table rows from the same suggested universe object.
+    """
+    if not isinstance(suggested, dict):
+        return []
+    buckets = suggested.get("buckets", {}) if isinstance(suggested.get("buckets"), dict) else {}
+    return [
+        {"Context": "Target", "Ticker(s)": _tickers_to_text(buckets.get("Target", [])), "Universe Source": suggested.get("source", "suggested")},
+        {"Context": "Direct Peers", "Ticker(s)": _tickers_to_text(buckets.get("Direct Peers", [])), "Universe Source": suggested.get("source", "suggested")},
+        {"Context": "Sector Peers", "Ticker(s)": _tickers_to_text(buckets.get("Sector Peers", [])), "Universe Source": suggested.get("source", "suggested")},
+        {"Context": "Industry Peers", "Ticker(s)": _tickers_to_text(buckets.get("Industry Peers", [])), "Universe Source": suggested.get("source", "suggested")},
+        {"Context": "Theme Peers", "Ticker(s)": _tickers_to_text(buckets.get("Theme Peers", [])), "Universe Source": suggested.get("source", "suggested")},
+        {"Context": "Benchmarks", "Ticker(s)": _tickers_to_text(buckets.get("Benchmarks", [])), "Universe Source": "benchmark config"},
+        {"Context": "Theme Proxy", "Ticker(s)": normalize_ticker(str(suggested.get("theme_proxy") or "")) or "N/A", "Universe Source": suggested.get("source", "suggested")},
+    ]
+
+
 def build_ticker_comparison_universe(
     target_ticker: str,
     peer_map: dict,
@@ -526,16 +600,22 @@ def build_ticker_comparison_universe(
     include_benchmarks: bool = True,
 ) -> dict:
     target = normalize_ticker(target_ticker)
-    mapped = peer_map.get(target, {})
+    raw_mapped = peer_map.get(target, {}) if isinstance(peer_map, dict) else {}
+    mapped = raw_mapped if isinstance(raw_mapped, dict) else {"direct_peers": list(raw_mapped or [])}
     theme = detect_theme_for_ticker(target, theme_groups=theme_groups, peer_map=peer_map, metadata=metadata)
     benchmark = normalize_ticker(mapped.get("benchmark", SCREENER_CONFIG["default_benchmark"]))
     market_benchmark = normalize_ticker(mapped.get("market_benchmark", SCREENER_CONFIG["default_market_benchmark"]))
+    theme_proxy = normalize_ticker(str(mapped.get("theme_proxy") or ""))
     sector = metadata.get("sector") if metadata else None
     industry = metadata.get("industry") if metadata else None
 
     max_auto_peers = int(SCREENER_TARGET_TICKER_CONFIG.get("max_auto_peers", 25))
     direct_peers = normalize_ticker_list(mapped.get("direct_peers", []))[:max_auto_peers]
-    theme_peers = normalize_ticker_list(theme_groups.get(theme, [])) if theme else []
+    sector_peers = normalize_ticker_list(mapped.get("sector_peers", []))[:max_auto_peers]
+    industry_peers = normalize_ticker_list(mapped.get("industry_peers", []))[:max_auto_peers]
+    theme_peers = normalize_ticker_list(mapped.get("theme_peers", [])) if mapped.get("theme_peers") else []
+    if not theme_peers and theme:
+        theme_peers = normalize_ticker_list(theme_groups.get(theme, []))
 
     tickers: list[str] = []
     buckets: dict[str, list[str]] = {}
@@ -554,6 +634,10 @@ def build_ticker_comparison_universe(
         add(target, "Target")
     for peer in direct_peers:
         add(peer, "Direct Peer")
+    for peer in sector_peers:
+        add(peer, "Sector Peer")
+    for peer in industry_peers:
+        add(peer, "Industry Peer")
     for peer in theme_peers:
         if peer != target:
             add(peer, "Theme Peer")
@@ -568,6 +652,7 @@ def build_ticker_comparison_universe(
         "industry": industry,
         "benchmark": benchmark,
         "market_benchmark": market_benchmark,
+        "theme_proxy": theme_proxy,
         "tickers": tickers,
         "buckets": buckets,
     }
@@ -1305,6 +1390,7 @@ def _render_screener_controls() -> dict:
         "theme": target_universe.get("theme") or theme,
         "benchmark": benchmark or str(SCREENER_CONFIG["default_benchmark"]),
         "market_benchmark": market_benchmark or str(SCREENER_CONFIG["default_market_benchmark"]),
+        "theme_proxy": target_universe.get("theme_proxy") or "",
     }
     save_screener_universe_to_session(final_universe)
 

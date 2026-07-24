@@ -12,6 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from config import SCREENER_PEER_MAP, SCREENER_THEME_GROUPS  # noqa: E402
 from screener import (  # noqa: E402
     build_suggested_comparison_tickers,
+    get_comparison_universe_for_tab,
     sync_suggested_tickers_to_ui,
 )
 
@@ -46,6 +47,49 @@ class SuggestedTickersTests(unittest.TestCase):
         self.assertNotIn("QQQ", st.session_state["sidebar_peer_override_text"])
         self.assertIn("QQQ", st.session_state["screener_edit_comparison_tickers"])
         self.assertIn("SPY", st.session_state["screener_edit_comparison_tickers"])
+
+    def test_hut_suggestions_are_populated_with_miner_buckets(self):
+        suggested = build_suggested_comparison_tickers("HUT")
+
+        self.assertEqual(suggested["source"], "manual_peer_map")
+        self.assertTrue(suggested["manual_peer_map_hit"])
+        self.assertEqual(suggested["theme"], "Bitcoin Miners")
+        self.assertEqual(suggested["theme_proxy"], "IBIT")
+        for ticker in ["HUT", "MARA", "RIOT", "CLSK", "IREN", "COIN", "MSTR", "IBIT", "QQQ", "SPY"]:
+            self.assertIn(ticker, suggested["suggested_tickers"])
+        self.assertGreater(len(suggested["suggested_tickers"]), 3)
+        self.assertIn("MARA", suggested["buckets"]["Direct Peers"])
+        self.assertIn("MARA", suggested["buckets"]["Sector Peers"])
+        self.assertIn("MARA", suggested["buckets"]["Industry Peers"])
+        self.assertIn("COIN", suggested["buckets"]["Theme Peers"])
+        self.assertEqual(suggested["buckets"]["Benchmarks"], ["QQQ", "SPY"])
+
+    def test_unknown_fallback_includes_benchmarks_not_target_only(self):
+        suggested = build_suggested_comparison_tickers(
+            "UNKNOWNX",
+            peer_map={},
+            theme_groups={},
+            saved_watchlists={},
+            benchmark="QQQ",
+            market_benchmark="SPY",
+        )
+
+        self.assertEqual(suggested["suggested_tickers"], ["UNKNOWNX", "QQQ", "SPY"])
+        self.assertEqual(suggested["buckets"]["Target"], ["UNKNOWNX"])
+        self.assertEqual(suggested["buckets"]["Benchmarks"], ["QQQ", "SPY"])
+        self.assertTrue(suggested["warnings"])
+
+    def test_suggested_universe_feeds_comparison_tabs_before_screener_run(self):
+        suggested = build_suggested_comparison_tickers("HUT")
+        sync_suggested_tickers_to_ui(suggested, overwrite_existing=True)
+
+        universe = get_comparison_universe_for_tab("Peers / Sector / Industry / Theme", "HUT")
+
+        self.assertTrue(universe["available"])
+        self.assertEqual(universe["source_label"], "Suggested comparison universe")
+        self.assertEqual(universe["theme_proxy"], "IBIT")
+        self.assertIn("MARA", universe["buckets"]["Direct Peers"])
+        self.assertIn("IBIT", universe["buckets"]["Theme Peers"])
 
     def test_sync_preserves_existing_user_edits_without_overwrite(self):
         suggested = build_suggested_comparison_tickers("AMD")
