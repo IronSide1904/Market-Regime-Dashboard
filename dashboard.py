@@ -3974,19 +3974,17 @@ def _render_swing_card(signal) -> None:
     status_class = signal.status.lower()
     score_label = f"{signal.score} / {signal.max_score}" if signal.contributes_to_score else "Risk note"
     scoring_note = "" if signal.contributes_to_score else '<div class="signal-row">Does not add to Swing Score</div>'
-    st.markdown(
-        f"""
-        <div class="signal-card signal-{status_class}">
-            <div class="signal-title">{signal.name}</div>
-            <div class="signal-status {status_class}">{signal.status}</div>
-            <div class="signal-score">{score_label}</div>
-            {scoring_note}
-            <div class="signal-row">Current: {signal.current_value}</div>
-            <p>{signal.explanation}</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    card_html = (
+        f'<div class="signal-card signal-{escape(status_class)}">'
+        f'<div class="signal-title">{escape(str(signal.name))}</div>'
+        f'<div class="signal-status {escape(status_class)}">{escape(str(signal.status))}</div>'
+        f'<div class="signal-score">{escape(score_label)}</div>'
+        f'{scoring_note}'
+        f'<div class="signal-row">Current: {escape(str(signal.current_value))}</div>'
+        f'<p>{escape(str(signal.explanation))}</p>'
+        '</div>'
     )
+    st.markdown(card_html, unsafe_allow_html=True)
 
 
 def _recommendation_action(score: int, regime: str) -> str:
