@@ -12,6 +12,7 @@ import yfinance as yf
 
 from config import (
     DEBUG_MODE,
+    PEER_GROUPS,
     SCREENER_BUCKET_ANALYSIS_CONFIG,
     SCREENER_BUCKET_CHART_OPTIONS,
     SCREENER_CONFIG,
@@ -338,6 +339,43 @@ def _is_thin_fallback_text(raw_text: str, target: str, benchmarks: list[str]) ->
         return False
     fallback_values = set(dedupe_preserve_order([target, *benchmarks]))
     return len(values) <= len(fallback_values) and set(values).issubset(fallback_values)
+
+
+def build_relative_peer_override_options(
+    target_ticker: str,
+    suggested_universe: dict | None = None,
+    peer_groups: dict | None = None,
+    max_options: int = 20,
+) -> list[str]:
+    """
+    Build single-ticker Relative Peer Override suggestions from the richer comparison universe.
+    """
+    target = normalize_ticker(target_ticker)
+    peer_groups = PEER_GROUPS if peer_groups is None else peer_groups
+    suggested_universe = suggested_universe if isinstance(suggested_universe, dict) else {}
+    bucket_lists = suggested_universe.get("bucket_lists", {})
+    if not isinstance(bucket_lists, dict):
+        bucket_lists = _bucket_list_map(suggested_universe.get("buckets", {}))
+
+    benchmarks = set(normalize_ticker_list(suggested_universe.get("benchmarks", [])))
+    candidates = dedupe_preserve_order([
+        *normalize_ticker_list((peer_groups or {}).get(target, [])),
+        *normalize_ticker_list(bucket_lists.get("Direct Peers", [])),
+        *normalize_ticker_list(bucket_lists.get("Industry Peers", [])),
+        *normalize_ticker_list(bucket_lists.get("Theme Peers", [])),
+        *normalize_ticker_list(bucket_lists.get("Sector Peers", [])),
+        *normalize_ticker_list([
+            suggested_universe.get("industry_proxy", ""),
+            suggested_universe.get("sector_proxy", ""),
+            suggested_universe.get("theme_proxy", ""),
+        ]),
+    ])
+    options = [
+        ticker
+        for ticker in candidates
+        if ticker and ticker != target and ticker not in benchmarks
+    ]
+    return options[:max_options]
 
 
 def validate_bucket_uniqueness(bucket_universe: dict) -> list[str]:

@@ -58,6 +58,7 @@ from relative_context import analyze_relative_context
 from relative_trend_quality import calculate_clean_relative_trend_score
 from screener import (
     SUGGESTED_TICKERS_CONFIG,
+    build_relative_peer_override_options,
     ensure_suggested_tickers_for_selected_ticker,
     get_comparison_universe_for_tab,
     normalize_ticker_list,
@@ -788,7 +789,11 @@ def _render_sidebar(ticker: str) -> tuple[str, str, str, str, str, str, str, str
         if PEER_OVERRIDE_CONFIG.get("enabled", True):
             with st.expander("Relative Peer Override", expanded=False):
                 normalized_ticker = normalize_ticker(ticker)
-                suggested_peers = PEER_GROUPS.get(normalized_ticker, [])
+                suggested_peers = build_relative_peer_override_options(
+                    normalized_ticker,
+                    suggested_universe=st.session_state.get("suggested_comparison_universe", {}),
+                    peer_groups=PEER_GROUPS,
+                )
                 mode_options = ["Auto", "Suggested Peer", "Custom Ticker", "Disabled"]
                 if "peer_override_mode" not in st.session_state:
                     st.session_state["peer_override_mode"] = PEER_OVERRIDE_CONFIG.get("default_mode", "Auto")

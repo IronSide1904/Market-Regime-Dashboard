@@ -24,6 +24,7 @@ PEER_OVERRIDE_CONFIG = {
 }
 
 PEER_GROUPS = {
+    "ONDS": ["RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "ITA", "XAR"],
     "AMD": ["NVDA", "AVGO", "INTC", "MU", "SMH", "SOXX"],
     "NVDA": ["AMD", "AVGO", "MRVL", "MU", "SMH", "SOXX"],
     "AAPL": ["MSFT", "GOOGL", "AMZN", "META", "QQQ"],

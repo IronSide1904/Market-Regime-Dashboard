@@ -11,6 +11,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from config import SCREENER_PEER_MAP, SCREENER_THEME_GROUPS  # noqa: E402
 from screener import (  # noqa: E402
+    build_relative_peer_override_options,
     build_suggested_comparison_tickers,
     build_ticker_comparison_universe,
     get_comparison_universe_for_tab,
@@ -131,6 +132,19 @@ class SuggestedTickersTests(unittest.TestCase):
         self.assertIn("QQQ", suggested["suggested_tickers"])
         self.assertIn("SPY", suggested["suggested_tickers"])
         self.assertGreater(len(suggested["suggested_tickers"]), 3)
+
+    def test_relative_peer_override_options_use_richer_suggestions(self):
+        suggested = build_suggested_comparison_tickers("ONDS")
+
+        options = build_relative_peer_override_options("ONDS", suggested)
+
+        self.assertIn("RCAT", options)
+        self.assertIn("AVAV", options)
+        self.assertIn("ITA", options)
+        self.assertIn("XAR", options)
+        self.assertNotIn("ONDS", options)
+        self.assertNotIn("QQQ", options)
+        self.assertNotIn("SPY", options)
 
     def test_sync_replaces_thin_fallback_when_better_suggestions_exist(self):
         st.session_state["screener_edit_comparison_tickers"] = "ONDS, QQQ, SPY"
