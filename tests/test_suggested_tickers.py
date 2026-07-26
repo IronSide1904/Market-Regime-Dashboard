@@ -2,6 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 
 
@@ -11,6 +12,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from config import SCREENER_PEER_MAP, SCREENER_THEME_GROUPS  # noqa: E402
 from screener import (  # noqa: E402
+    _apply_screener_filters,
+    _bucket_table_columns,
+    _display_columns,
+    _sort_screener,
     build_relative_peer_override_options,
     build_suggested_comparison_tickers,
     build_ticker_comparison_universe,
@@ -196,6 +201,78 @@ class SuggestedTickersTests(unittest.TestCase):
 
         self.assertEqual(st.session_state["sidebar_peer_override_text"], "CUSTOM1, CUSTOM2")
         self.assertEqual(st.session_state["screener_edit_comparison_tickers"], "CUSTOM3, CUSTOM4")
+
+    def test_sort_screener_updates_visible_rank(self):
+        frame = pd.DataFrame(
+            {
+                "Ticker": ["A", "B", "C"],
+                "Rank": [1, 2, 3],
+                "Momentum Trend Score": [90, 60, 70],
+                "Timeframe Return": [0.05, 0.20, -0.01],
+            }
+        )
+
+        sorted_frame = _sort_screener(frame, "Timeframe Return")
+
+        self.assertEqual(sorted_frame["Ticker"].tolist(), ["B", "A", "C"])
+        self.assertEqual(sorted_frame["Rank"].tolist(), [1, 2, 3])
+
+    def test_display_columns_hide_duplicate_market_benchmark(self):
+        frame = pd.DataFrame(
+            {
+                "Rank": [1],
+                "Ticker": ["PYPL"],
+                "Bucket": ["Target"],
+                "Momentum Trend Score": [82],
+                "Label": ["Momentum Leader"],
+                "Timeframe Return": [0.10],
+                "RS vs Target": [0.0],
+                "RS vs Benchmark": [0.08],
+                "RS vs SPY": [0.08],
+                "RS vs Theme": [0.04],
+                "Trend": ["Uptrend"],
+                "Volume": ["Strong"],
+                "Risk": ["Normal"],
+            }
+        )
+
+        display = _display_columns(frame, include_target=True, benchmark="QQQ", market_benchmark="QQQ")
+        bucket_display = _bucket_table_columns(frame, benchmark="QQQ", market_benchmark="QQQ")
+
+        self.assertIn("RS vs Benchmark", display.columns)
+        self.assertNotIn("RS vs SPY", display.columns)
+        self.assertNotIn("RS vs SPY", bucket_display.columns)
+
+    def test_disabled_liquidity_filters_do_not_drop_missing_values(self):
+        frame = pd.DataFrame(
+            {
+                "Ticker": ["A"],
+                "Momentum Trend Score": [50],
+                "Price": [pd.NA],
+                "Dollar Volume": [pd.NA],
+                "Distance 50D SMA": [0.0],
+                "Distance 200D SMA": [0.0],
+                "RS vs Benchmark": [0.0],
+                "RS vs Theme": [0.0],
+                "Risk Volatility Score": [0],
+                "Volume Confirmation Score": [0],
+            }
+        )
+        controls = {
+            "min_score": 0,
+            "min_price": 0,
+            "min_dollar_volume": 0,
+            "only_above_50d": False,
+            "only_above_200d": False,
+            "only_outperforming_benchmark": False,
+            "only_outperforming_theme": False,
+            "exclude_high_volatility": False,
+            "exclude_weak_volume": False,
+        }
+
+        filtered = _apply_screener_filters(frame, controls)
+
+        self.assertEqual(filtered["Ticker"].tolist(), ["A"])
 
 
 if __name__ == "__main__":

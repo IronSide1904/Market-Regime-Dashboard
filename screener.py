@@ -1344,7 +1344,7 @@ def render_screener_tab() -> None:
     )
     scored = calculate_momentum_trend_score(features)
     filtered = _apply_screener_filters(scored, controls)
-    sorted_df = _sort_screener(filtered, controls["sort_by"]).head(int(controls["top_n"]))
+    sorted_df = _sort_screener(filtered, controls["sort_by"])
     st.session_state["screener_last_run"] = {
         "scored": scored,
         "filtered": filtered,
@@ -1408,7 +1408,12 @@ def _render_screener_results(
         st.warning("No tickers passed the selected filters.")
         return
 
-    display_df = _display_columns(sorted_df, include_target=controls.get("mode") == "Ticker Comparison")
+    display_df = _display_columns(
+        sorted_df,
+        include_target=controls.get("mode") == "Ticker Comparison",
+        benchmark=controls.get("benchmark", "Benchmark"),
+        market_benchmark=controls.get("market_benchmark", "Market"),
+    )
     if controls.get("mode") == "Ticker Comparison" and SCREENER_TARGET_TICKER_CONFIG.get("highlight_target_row", True):
         st.dataframe(
             display_df.style.apply(
@@ -1493,7 +1498,7 @@ def _render_screener_controls() -> dict:
                 st.warning(" ".join(duplicate_warnings))
             else:
                 st.info("Some comparison buckets use the same fallback universe.")
-        col1, col2, col3 = st.columns(3)
+        col1, col2 = st.columns(2)
         with col1:
             theme_default = target_universe.get("theme") or str(preset.get("theme", "Mega Cap Tech"))
             theme_options = list(SCREENER_THEME_GROUPS.keys())
@@ -1531,29 +1536,9 @@ def _render_screener_controls() -> dict:
                 index=timeframe_options.index(str(preset.get("timeframe", SCREENER_CONFIG["default_timeframe"]))),
                 help="Return window for screener momentum, relative strength, ranking, and charts.",
             )
-        with col3:
-            filters = preset.get("filters", {}) if isinstance(preset.get("filters"), dict) else {}
-            min_price = st.number_input(
-                "Minimum price",
-                min_value=0.0,
-                value=float(filters.get("min_price", SCREENER_CONFIG["default_min_price"])),
-                step=1.0,
-                help="Liquidity/suitability filter. Tickers below this latest price are removed from displayed results.",
-            )
-            min_dollar_volume = st.number_input(
-                "Minimum dollar volume",
-                min_value=0.0,
-                value=float(filters.get("min_dollar_volume", SCREENER_CONFIG["default_min_dollar_volume"])),
-                step=1_000_000.0,
-                help="Liquidity filter using latest price times latest volume. Names below this value are removed from displayed results.",
-            )
-            top_n = st.number_input(
-                "Top N",
-                min_value=1,
-                max_value=int(SCREENER_CONFIG["max_tickers"]),
-                value=int(filters.get("top_n", SCREENER_CONFIG["default_top_n"])),
-                help="Limits how many filtered rows are shown after sorting.",
-            )
+        min_price = 0.0
+        min_dollar_volume = 0.0
+        top_n = int(SCREENER_CONFIG["max_tickers"])
 
         if "screener_edit_comparison_tickers" not in st.session_state:
             preset_tickers = preset.get("comparison_tickers", [])
@@ -1705,7 +1690,7 @@ def _render_screener_controls() -> dict:
         benchmark=benchmark or str(SCREENER_CONFIG["default_benchmark"]),
         market_benchmark=market_benchmark or str(SCREENER_CONFIG["default_market_benchmark"]),
         timeframe=timeframe,
-        filters={"min_price": float(min_price), "min_dollar_volume": float(min_dollar_volume), "top_n": int(top_n)},
+        filters={},
         peer_override_enabled=peer_override_enabled,
         peer_override_tickers=peer_override_tickers,
         peer_override_mode=peer_override_mode,
@@ -2002,8 +1987,12 @@ def _apply_screener_filters(scored: pd.DataFrame, controls: dict) -> pd.DataFram
         return scored
     result = scored.copy()
     result = result[result["Momentum Trend Score"] >= controls["min_score"]]
-    result = result[result["Price"] >= controls["min_price"]]
-    result = result[result["Dollar Volume"].fillna(0) >= controls["min_dollar_volume"]]
+    min_price = float(controls.get("min_price", 0) or 0)
+    min_dollar_volume = float(controls.get("min_dollar_volume", 0) or 0)
+    if min_price > 0:
+        result = result[result["Price"] >= min_price]
+    if min_dollar_volume > 0:
+        result = result[result["Dollar Volume"].fillna(0) >= min_dollar_volume]
     if controls["only_above_50d"]:
         result = result[result["Distance 50D SMA"] > 0]
     if controls["only_above_200d"]:
@@ -2022,7 +2011,12 @@ def _apply_screener_filters(scored: pd.DataFrame, controls: dict) -> pd.DataFram
 def _sort_screener(df: pd.DataFrame, sort_by: str) -> pd.DataFrame:
     if df.empty or sort_by not in df.columns:
         return df
-    return df.sort_values(sort_by, ascending=False).reset_index(drop=True)
+    secondary = ["Momentum Trend Score", "Timeframe Return"]
+    by = [sort_by, *[column for column in secondary if column != sort_by and column in df.columns]]
+    sorted_df = df.sort_values(by, ascending=[False] * len(by)).reset_index(drop=True)
+    if "Rank" in sorted_df.columns:
+        sorted_df["Rank"] = range(1, len(sorted_df) + 1)
+    return sorted_df
 
 
 def group_screener_results_by_bucket(results_df: pd.DataFrame) -> dict[str, pd.DataFrame]:
@@ -2068,7 +2062,7 @@ def render_bucket_table(
         st.info("No tickers in this bucket.")
         return
     st.dataframe(
-        _bucket_table_columns(bucket_df),
+        _bucket_table_columns(bucket_df, benchmark=benchmark, market_benchmark=market_benchmark),
         use_container_width=True,
         hide_index=True,
         column_config=_bucket_column_config(benchmark=benchmark, market_benchmark=market_benchmark),
@@ -2562,7 +2556,7 @@ def _target_row(results_df: pd.DataFrame, target_ticker: str | None) -> pd.Serie
     return rows.iloc[0] if not rows.empty else None
 
 
-def _bucket_table_columns(bucket_df: pd.DataFrame) -> pd.DataFrame:
+def _bucket_table_columns(bucket_df: pd.DataFrame, benchmark: str = "QQQ", market_benchmark: str = "SPY") -> pd.DataFrame:
     columns = [
         "Rank",
         "Ticker",
@@ -2576,6 +2570,8 @@ def _bucket_table_columns(bucket_df: pd.DataFrame) -> pd.DataFrame:
         "Volume",
         "Risk",
     ]
+    if normalize_ticker(str(benchmark)) == normalize_ticker(str(market_benchmark)):
+        columns = [column for column in columns if column != "RS vs SPY"]
     existing = [column for column in columns if column in bucket_df.columns]
     display = bucket_df[existing].copy()
     for column in ["Timeframe Return", "RS vs Target", "RS vs Benchmark", "RS vs SPY", "RS vs Theme"]:
@@ -2741,16 +2737,10 @@ def _render_screener_control_impact(controls: dict, scored_count: int, filtered_
             "Where reflected": f"RS vs {controls.get('market_benchmark', 'Market')} column and relative-strength score context.",
         },
         {
-            "Control": "Minimum dollar volume",
-            "Current": _format_dollar(controls.get("min_dollar_volume")),
-            "Affects": "Liquidity filter: latest price times latest volume.",
-            "Where reflected": f"Filters {scored_count - filtered_count} names before Top N.",
-        },
-        {
-            "Control": "Top N",
-            "Current": str(controls.get("top_n", "N/A")),
-            "Affects": "How many filtered names are displayed.",
-            "Where reflected": f"Showing {shown_count} of {filtered_count} filtered names.",
+            "Control": "Sort by",
+            "Current": controls.get("sort_by", "N/A"),
+            "Affects": "Ordering of the results table after filters.",
+            "Where reflected": f"Visible Rank 1-{shown_count} follows this sort across {filtered_count} filtered names.",
         },
     ]
     with st.expander("Controls impact", expanded=False):
@@ -2843,7 +2833,12 @@ def _render_selected_ticker_preview(df: pd.DataFrame, timeframe: str, benchmark:
         st.rerun()
 
 
-def _display_columns(df: pd.DataFrame, include_target: bool = False) -> pd.DataFrame:
+def _display_columns(
+    df: pd.DataFrame,
+    include_target: bool = False,
+    benchmark: str = "Benchmark",
+    market_benchmark: str = "Market",
+) -> pd.DataFrame:
     columns = ["Rank", "Ticker"]
     if include_target:
         columns.append("Bucket")
@@ -2856,16 +2851,10 @@ def _display_columns(df: pd.DataFrame, include_target: bool = False) -> pd.DataF
     )
     if include_target:
         columns.append("RS vs Target")
-    columns.extend(
-        [
-            "RS vs Benchmark",
-            "RS vs SPY",
-            "RS vs Theme",
-            "Trend",
-            "Volume",
-            "Risk",
-        ]
-    )
+    columns.append("RS vs Benchmark")
+    if normalize_ticker(str(benchmark)) != normalize_ticker(str(market_benchmark)):
+        columns.append("RS vs SPY")
+    columns.extend(["RS vs Theme", "Trend", "Volume", "Risk"])
     display = df[columns].copy()
     for column in ["Timeframe Return", "RS vs Target", "RS vs Benchmark", "RS vs SPY", "RS vs Theme"]:
         if column not in display.columns:
