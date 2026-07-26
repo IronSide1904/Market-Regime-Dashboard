@@ -133,6 +133,27 @@ class SuggestedTickersTests(unittest.TestCase):
         self.assertIn("SPY", suggested["suggested_tickers"])
         self.assertGreater(len(suggested["suggested_tickers"]), 3)
 
+    def test_afrm_suggestions_are_populated_with_fintech_peers(self):
+        suggested = build_suggested_comparison_tickers("AFRM")
+
+        self.assertEqual(suggested["source"], "manual_peer_map")
+        self.assertEqual(suggested["theme"], "Fintech / Digital Lending")
+        self.assertIn("PYPL", suggested["buckets"]["Direct Peers"]["tickers"])
+        self.assertIn("XYZ", suggested["buckets"]["Direct Peers"]["tickers"])
+        self.assertIn("SOFI", suggested["buckets"]["Industry Peers"]["tickers"])
+        self.assertIn("FINX", suggested["buckets"]["Theme Peers"]["tickers"])
+        self.assertIn("QQQ", suggested["suggested_tickers"])
+        self.assertIn("SPY", suggested["suggested_tickers"])
+        self.assertGreater(len(suggested["suggested_tickers"]), 3)
+
+        options = build_relative_peer_override_options("AFRM", suggested)
+        self.assertIn("PYPL", options)
+        self.assertIn("XYZ", options)
+        self.assertIn("FINX", options)
+        self.assertNotIn("AFRM", options)
+        self.assertNotIn("QQQ", options)
+        self.assertNotIn("SPY", options)
+
     def test_relative_peer_override_options_use_richer_suggestions(self):
         suggested = build_suggested_comparison_tickers("ONDS")
 

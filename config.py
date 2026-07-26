@@ -25,6 +25,7 @@ PEER_OVERRIDE_CONFIG = {
 
 PEER_GROUPS = {
     "ONDS": ["RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "ITA", "XAR"],
+    "AFRM": ["PYPL", "XYZ", "SOFI", "UPST", "MQ", "FOUR", "TOST", "HOOD", "FINX"],
     "AMD": ["NVDA", "AVGO", "INTC", "MU", "SMH", "SOXX"],
     "NVDA": ["AMD", "AVGO", "MRVL", "MU", "SMH", "SOXX"],
     "AAPL": ["MSFT", "GOOGL", "AMZN", "META", "QQQ"],
@@ -669,6 +670,7 @@ SCREENER_WATCHLISTS = {
     "AI Semis": ["NVDA", "AMD", "AVGO", "MRVL", "MU", "ARM", "TSM", "ASML"],
     "Bitcoin Miners": ["HUT", "MARA", "RIOT", "CLSK", "IREN", "CIFR", "BITF", "WULF", "CORZ", "BTDR", "HIVE"],
     "Drones / Defense Tech": ["ONDS", "RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "JOBY", "ACHR", "EH", "ITA", "XAR"],
+    "Fintech / Digital Lending": ["AFRM", "PYPL", "XYZ", "SOFI", "UPST", "MQ", "FOUR", "TOST", "HOOD", "NU", "FINX", "ARKF"],
     "Cybersecurity": ["CRWD", "PANW", "ZS", "S", "FTNT", "OKTA"],
     "Software Growth": ["DDOG", "SNOW", "NET", "MDB", "PLTR", "HUBS"],
     "Crypto Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
@@ -683,6 +685,7 @@ SCREENER_THEME_GROUPS = {
     "Crypto Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
     "Bitcoin Proxies": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IBIT", "BITB", "FBTC"],
     "Drones / Defense Tech": ["ONDS", "RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN", "JOBY", "ACHR", "EH", "ITA", "XAR"],
+    "Fintech / Digital Lending": ["AFRM", "PYPL", "XYZ", "SOFI", "UPST", "MQ", "FOUR", "TOST", "HOOD", "NU", "FINX", "ARKF"],
     "Ad Tech": ["APP", "TTD", "MGNI", "PUBM", "IAS"],
     "Capital Markets": ["MS", "GS", "SCHW", "HOOD", "IBKR", "CME", "NDAQ", "ICE", "CBOE"],
 }
@@ -708,6 +711,18 @@ SCREENER_PEER_OVERRIDE_CONFIG = {
 }
 
 SCREENER_PEER_MAP = {
+    "AFRM": {
+        "theme": "Fintech / Digital Lending",
+        "direct_peers": ["PYPL", "XYZ", "SOFI", "UPST", "MQ", "FOUR"],
+        "sector_peers": ["PYPL", "XYZ", "SOFI", "HOOD", "NU"],
+        "industry_peers": ["PYPL", "XYZ", "SOFI", "UPST", "MQ", "FOUR", "TOST"],
+        "theme_peers": ["PYPL", "XYZ", "SOFI", "UPST", "MQ", "FOUR", "TOST", "HOOD", "NU", "FINX", "ARKF"],
+        "sector_proxy": "FINX",
+        "industry_proxy": "ARKF",
+        "benchmark": "QQQ",
+        "market_benchmark": "SPY",
+        "theme_proxy": "FINX",
+    },
     "ONDS": {
         "theme": "Drones / Defense Tech",
         "direct_peers": ["RCAT", "AVAV", "KTOS", "UAVS", "DPRO", "PDYN"],
