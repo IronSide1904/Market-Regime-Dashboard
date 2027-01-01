@@ -26,6 +26,7 @@ from config import (
 from data import normalize_ticker
 from finviz_fetcher import configured_finviz_columns, fetch_finviz_export, normalize_finviz_dataframe, remove_dead_local_proxy
 from turnover import calculate_turnover_metrics, resolve_share_count_for_turnover
+from volume import calculate_relative_volume
 
 try:
     from config import SUGGESTED_TICKERS_CONFIG as PROJECT_SUGGESTED_TICKERS_CONFIG
@@ -1903,7 +1904,8 @@ def _build_feature_row(
     average_turnover = turnover_metrics.get("avg_daily_turnover")
     current_float_turnover = current_turnover if is_true_float else np.nan
     average_float_turnover = average_turnover if is_true_float else np.nan
-    rvol20 = current_volume / avg_volume20 if avg_volume20 and avg_volume20 > 0 else np.nan
+    relative_volume = calculate_relative_volume(volume, 20)
+    rvol20 = float(relative_volume.iloc[-1]) if not relative_volume.empty else np.nan
     volume_percentile = _volume_percentile(volume)
     atr_pct = _atr_pct(ohlcv)
     realized_vol = float(close.pct_change().rolling(20).std().iloc[-1] * np.sqrt(252)) if close.shape[0] >= 21 else np.nan
@@ -2701,7 +2703,7 @@ def _approx_overlay_history(frame: pd.DataFrame, timeframe: str) -> pd.Series:
         + (sma20 > sma50).astype(float) * 15
         + (sma50 > sma200).astype(float) * 15
     )
-    rvol = volume / volume.rolling(20).mean()
+    rvol = calculate_relative_volume(volume, 20)
     volume_score = (50 + (rvol - 1).clip(-1, 1.5) * 25).clip(0, 100)
     realized_vol = close.pct_change().rolling(20).std() * np.sqrt(252)
     risk_score = (100 - realized_vol.fillna(0.35).clip(0, 1.2) * 70).clip(0, 100)

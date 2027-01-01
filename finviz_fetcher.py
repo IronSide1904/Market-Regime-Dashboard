@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import time
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -267,8 +268,16 @@ def fetch_finviz_export(
 
 
 @lru_cache(maxsize=16)
-def _cached_normalized_export(columns: str | None, filters: str, ticker: str | None) -> pd.DataFrame:
+def _cached_export_for_period(columns: str | None, filters: str, ticker: str | None, period: int) -> pd.DataFrame:
     return normalize_finviz_dataframe(fetch_finviz_export(columns=columns, filters=filters, ticker=ticker))
+
+
+def _cached_normalized_export(columns: str | None, filters: str, ticker: str | None) -> pd.DataFrame:
+    """
+    Reuse an export for at most FINVIZ_CONFIG["cache_minutes"].
+    """
+    period = int(time.time() // max(60, FINVIZ_CONFIG["cache_minutes"] * 60))
+    return _cached_export_for_period(columns, filters, ticker, period)
 
 
 def fetch_finviz_ticker_snapshot(ticker: str) -> dict:

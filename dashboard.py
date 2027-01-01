@@ -78,7 +78,7 @@ from scoring import (
 )
 from swing import SwingResult, build_swing_result
 from turnover import resolve_share_count_for_turnover
-from volume import get_timeframe_config
+from volume import calculate_relative_volume, get_timeframe_config
 
 
 KNOWN_ETF_SYMBOLS = {
@@ -2584,7 +2584,7 @@ def _render_v2_context_cards(
 
 def _ticker_relative_volume_metrics(latest: pd.Series) -> dict:
     return {
-        "rvol_20d": _selected_rvol(latest),
+        "rvol_20d": _optional_float(latest.get("RVOL 20D")),
         "volume_percentile_1y": _optional_float(latest.get("Volume Percentile")) or _optional_float(latest.get("Volume Percentile 1Y")),
         "volume_z_score": _optional_float(latest.get("Volume Z-Score")),
     }
@@ -2636,8 +2636,7 @@ def _benchmark_relative_volume_metrics(benchmark_ohlcv: pd.DataFrame) -> dict:
     if benchmark_ohlcv.empty or "Volume" not in benchmark_ohlcv.columns:
         return {}
     volume = pd.to_numeric(benchmark_ohlcv["Volume"], errors="coerce")
-    avg_20d = volume.rolling(20).mean()
-    rvol_20d = volume / avg_20d
+    rvol_20d = calculate_relative_volume(volume, 20)
     percentile = volume.rolling(252).apply(lambda values: float((values <= values.iloc[-1]).mean() * 100), raw=False)
     return {
         "rvol_20d": _optional_float(rvol_20d.dropna().iloc[-1]) if not rvol_20d.dropna().empty else None,
@@ -4387,7 +4386,7 @@ def _relative_volume_chart(scored: pd.DataFrame) -> go.Figure:
         annotation_text="Extreme volume",
         annotation_font=dict(color="#fecaca", size=11),
     )
-    return _finish_chart(fig, title="Relative Volume 20D")
+    return _finish_chart(fig, title=f"Relative Volume {medium_window}D" if medium_window else "Relative Volume")
 
 
 def _options_iv_chart(options_context: OptionsVolatilityResult | None) -> go.Figure:
