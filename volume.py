@@ -63,6 +63,18 @@ def get_timeframe_config(selected_preset: str | None = None, custom_config: dict
     return base
 
 
+def calculate_relative_volume(volume: pd.Series, window: int) -> pd.Series:
+    """
+    Volume divided by the average of the previous `window` completed sessions.
+
+    The session being measured is excluded from its own average. The result is
+    missing until `window` earlier sessions exist, and when that average is zero.
+    """
+    volume = pd.to_numeric(volume, errors="coerce")
+    previous_average = volume.shift(1).rolling(window, min_periods=window).mean()
+    return volume / previous_average.where(previous_average > 0)
+
+
 def calculate_volume_metrics(
     price_df: pd.DataFrame,
     shares_float: float | None = None,
@@ -86,9 +98,9 @@ def calculate_volume_metrics(
     data["Avg Volume Short"] = data[f"Avg Volume {short_window}D"]
     data["Avg Volume Medium"] = data[f"Avg Volume {medium_window}D"]
     data["Avg Volume Long"] = data[f"Avg Volume {long_window}D"]
-    data["Relative Volume Short"] = data["Volume"] / data["Avg Volume Short"]
-    data["Relative Volume Medium"] = data["Volume"] / data["Avg Volume Medium"]
-    data["Relative Volume Long"] = data["Volume"] / data["Avg Volume Long"]
+    data["Relative Volume Short"] = calculate_relative_volume(data["Volume"], short_window)
+    data["Relative Volume Medium"] = calculate_relative_volume(data["Volume"], medium_window)
+    data["Relative Volume Long"] = calculate_relative_volume(data["Volume"], long_window)
     data["Volume Percentile"] = data["Volume"].rolling(percentile_window, min_periods=max(2, min(percentile_window, len(data)))).apply(_percentile_rank, raw=False)
 
     data["Avg Volume 20D"] = data["Avg Volume Medium"]
