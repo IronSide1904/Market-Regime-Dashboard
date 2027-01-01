@@ -28,3 +28,9 @@ def test_volume_metrics_use_previous_sessions():
     assert latest["Relative Volume 20D"] == 3.0
     assert latest["Relative Volume 50D"] == 3.0
     assert latest["Avg Volume 20D"] == 110.0
+
+
+def test_screener_uses_the_shared_calculation():
+    source = (Path(__file__).resolve().parents[1] / "screener.py").read_text(encoding="utf-8")
+    assert source.count("calculate_relative_volume(volume, 20)") == 2
+    assert "volume / volume.rolling(20).mean()" not in source
