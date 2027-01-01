@@ -2584,7 +2584,7 @@ def _render_v2_context_cards(
 
 def _ticker_relative_volume_metrics(latest: pd.Series) -> dict:
     return {
-        "rvol_20d": _selected_rvol(latest),
+        "rvol_20d": _optional_float(latest.get("RVOL 20D")),
         "volume_percentile_1y": _optional_float(latest.get("Volume Percentile")) or _optional_float(latest.get("Volume Percentile 1Y")),
         "volume_z_score": _optional_float(latest.get("Volume Z-Score")),
     }
@@ -4386,7 +4386,7 @@ def _relative_volume_chart(scored: pd.DataFrame) -> go.Figure:
         annotation_text="Extreme volume",
         annotation_font=dict(color="#fecaca", size=11),
     )
-    return _finish_chart(fig, title="Relative Volume 20D")
+    return _finish_chart(fig, title=f"Relative Volume {medium_window}D" if medium_window else "Relative Volume")
 
 
 def _options_iv_chart(options_context: OptionsVolatilityResult | None) -> go.Figure:

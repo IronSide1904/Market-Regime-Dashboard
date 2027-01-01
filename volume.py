@@ -103,10 +103,10 @@ def calculate_volume_metrics(
     data["Relative Volume Long"] = calculate_relative_volume(data["Volume"], long_window)
     data["Volume Percentile"] = data["Volume"].rolling(percentile_window, min_periods=max(2, min(percentile_window, len(data)))).apply(_percentile_rank, raw=False)
 
-    data["Avg Volume 20D"] = data["Avg Volume Medium"]
-    data["Avg Volume 50D"] = data["Avg Volume Long"]
-    data["Relative Volume 20D"] = data["Relative Volume Medium"]
-    data["Relative Volume 50D"] = data["Relative Volume Long"]
+    # The 20D and 50D columns are fixed windows. Short, Medium and Long follow the preset.
+    for window in (20, 50):
+        data[f"Avg Volume {window}D"] = data["Volume"].rolling(window, min_periods=max(2, min(window, len(data)))).mean()
+        data[f"Relative Volume {window}D"] = calculate_relative_volume(data["Volume"], window)
     data["Volume Percentile 1Y"] = data["Volume Percentile"]
 
     volume_std = data["Volume"].rolling(percentile_window, min_periods=max(2, min(percentile_window, len(data)))).std()
@@ -382,8 +382,8 @@ def _classify_metric_row(
         "volume_medium_window": int(timeframe_config["volume_medium_window"]),
         "volume_long_window": int(timeframe_config["volume_long_window"]),
         "volume_percentile_window": int(timeframe_config["volume_percentile_window"]),
-        "rvol_20d": rvol_medium,
-        "rvol_50d": rvol_long,
+        "rvol_20d": float(latest.get("Relative Volume 20D", np.nan)),
+        "rvol_50d": float(latest.get("Relative Volume 50D", np.nan)),
         "rvol_short": rvol_short,
         "rvol_medium": rvol_medium,
         "rvol_long": rvol_long,
